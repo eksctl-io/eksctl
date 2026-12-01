@@ -264,7 +264,7 @@ var _ = Describe("Pod Identity Update", func() {
 				eksAPI.AssertExpectations(GinkgoT())
 			},
 
-			expectedErr: `error updating pod identity association "kube-system/aws-node": only namespace, serviceAccountName, roleARN and policy can be specified if the role was not created by eksctl`,
+			expectedErr: `error updating pod identity association "kube-system/aws-node": only namespace, serviceAccountName, roleARN, targetRoleARN, disableSessionTags, policy and workloadIdentityConfig can be specified if the role was not created by eksctl`,
 		}),
 
 		Entry("roleName specified when the pod identity association was not created with a roleName", updateEntry{
@@ -560,8 +560,439 @@ var _ = Describe("Pod Identity Update", func() {
 				eksAPI.AssertExpectations(GinkgoT())
 			},
 		}),
+
+		Entry("IAM no changes but workloadIdentityConfig triggers EKS update for an eksctl-created role", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled:     aws.Bool(true),
+						TemplateARN: aws.String(workloadIdentityTemplateARN),
+						ProviderARN: aws.String(workloadIdentityProviderARN),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				podIdentifier := podidentityassociation.Identifier{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+				}
+				mockListStackNames(stackManager, []podidentityassociation.Identifier{podIdentifier})
+
+				stackName := makeIRSAv2StackName(podIdentifier)
+				associationID := fmt.Sprintf("%x", sha1.Sum([]byte(stackName)))
+				resolvedRoleARN := "arn:aws:iam::1234567:role/Role"
+
+				mockListPodIdentityAssociations(eksAPI, podIdentifier, []ekstypes.PodIdentityAssociationSummary{
+					{
+						AssociationId: aws.String(associationID),
+					},
+				}, nil)
+				eksAPI.On("DescribePodIdentityAssociation", mock.Anything, &eks.DescribePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+				}).Return(&eks.DescribePodIdentityAssociationOutput{
+					Association: &ekstypes.PodIdentityAssociation{
+						AssociationId: aws.String(associationID),
+						RoleArn:       aws.String(resolvedRoleARN),
+					},
+				}, nil)
+
+				stackManager.DescribeStackReturns(&cfntypes.Stack{
+					StackName: aws.String(stackName),
+					Outputs: []cfntypes.Output{
+						{
+							OutputKey:   aws.String(outputs.IAMServiceAccountRoleName),
+							OutputValue: aws.String(resolvedRoleARN),
+						},
+					},
+					Capabilities: []cfntypes.Capability{cfntypes.CapabilityCapabilityIam},
+				}, nil)
+
+				stackManager.MustUpdateStackReturns(&manager.NoChangeError{
+					Msg: "no changes found",
+				})
+
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String(resolvedRoleARN),
+					WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigRequest{
+						Enabled:     aws.Bool(true),
+						TemplateArn: aws.String(workloadIdentityTemplateARN),
+						ProviderArn: aws.String(workloadIdentityProviderARN),
+					},
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil)
+			},
+
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(1))
+				Expect(renderedTemplate(stackManager)).NotTo(ContainSubstring("sts:SetContext"))
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
+
+		Entry("disables workload identity for an eksctl-created role", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(false),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				associationID, roleARN := mockEksctlOwnedRole(stackManager, eksAPI, true)
+				stackManager.MustUpdateStackReturns(&manager.NoChangeError{Msg: "no changes found"})
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String(roleARN),
+					WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigRequest{
+						Enabled: aws.Bool(false),
+					},
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil).Once()
+			},
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(1))
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
+
+		Entry("enabling workload identity fails before the role is updated when no ARNs are stored or specified", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(true),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				mockEksctlOwnedRoleWithStoredConfig(stackManager, eksAPI, nil, nil)
+			},
+			expectedErr: `error updating pod identity association "default/default": cannot enable workload identity: the association has no workload identity template and provider stored, ` +
+				`so both ARNs must be specified (workloadIdentityConfig.templateARN and workloadIdentityConfig.providerARN, or --workload-identity-template-arn and --workload-identity-provider-arn)`,
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(0))
+				eksAPI.AssertNotCalled(GinkgoT(), "UpdatePodIdentityAssociation", mock.Anything, mock.Anything)
+			},
+		}),
+
+		Entry("enabling workload identity fails when the stored config is disabled without ARNs", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(true),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				mockEksctlOwnedRoleWithStoredConfig(stackManager, eksAPI, &ekstypes.WorkloadIdentityConfigResponse{Enabled: aws.Bool(false)}, nil)
+			},
+			expectedErr: `error updating pod identity association "default/default": cannot enable workload identity: the association has no workload identity template and provider stored, ` +
+				`so both ARNs must be specified (workloadIdentityConfig.templateARN and workloadIdentityConfig.providerARN, or --workload-identity-template-arn and --workload-identity-provider-arn)`,
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(0))
+				eksAPI.AssertNotCalled(GinkgoT(), "UpdatePodIdentityAssociation", mock.Anything, mock.Anything)
+			},
+		}),
+
+		Entry("enabling workload identity without ARNs reuses the ARNs stored on the association", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(true),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				associationID, roleARN := mockEksctlOwnedRole(stackManager, eksAPI, false)
+				stackManager.MustUpdateStackReturns(nil)
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String(roleARN),
+					WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigRequest{
+						Enabled: aws.Bool(true),
+					},
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil)
+			},
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(1))
+				Expect(renderedTemplate(stackManager)).NotTo(ContainSubstring("sts:SetContext"))
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
+
+		Entry("setting a target role fails before the role is updated when workload identity is already enabled", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					TargetRoleARN:      aws.String("arn:aws:iam::444455556666:role/target-role"),
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				mockEksctlOwnedRole(stackManager, eksAPI, true)
+			},
+			expectedErr: `error updating pod identity association "default/default": cannot set targetRoleARN (--target-role-arn) while workload identity is enabled; ` +
+				`to use a target role, disable workload identity in the same update`,
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(0))
+				eksAPI.AssertNotCalled(GinkgoT(), "UpdatePodIdentityAssociation", mock.Anything, mock.Anything)
+			},
+		}),
+
+		Entry("setting a target role is allowed together with disabling workload identity", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					TargetRoleARN:      aws.String("arn:aws:iam::444455556666:role/target-role"),
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(false),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				associationID, roleARN := mockEksctlOwnedRole(stackManager, eksAPI, true)
+				stackManager.MustUpdateStackReturns(&manager.NoChangeError{Msg: "no changes found"})
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String(roleARN),
+					TargetRoleArn: aws.String("arn:aws:iam::444455556666:role/target-role"),
+					WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigRequest{
+						Enabled: aws.Bool(false),
+					},
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil).Once()
+			},
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
+
+		Entry("setting a target role is allowed when workload identity is not enabled", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					TargetRoleARN:      aws.String("arn:aws:iam::444455556666:role/target-role"),
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				associationID, roleARN := mockEksctlOwnedRole(stackManager, eksAPI, false)
+				stackManager.MustUpdateStackReturns(&manager.NoChangeError{Msg: "no changes found"})
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String(roleARN),
+					TargetRoleArn: aws.String("arn:aws:iam::444455556666:role/target-role"),
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil).Once()
+			},
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
+
+		Entry("enabling workload identity fails before the role is updated when the association has a target role that is not cleared", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(true),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				mockEksctlOwnedRoleWithStoredConfig(stackManager, eksAPI, &ekstypes.WorkloadIdentityConfigResponse{
+					Enabled:     aws.Bool(false),
+					TemplateArn: aws.String(workloadIdentityTemplateARN),
+					ProviderArn: aws.String(workloadIdentityProviderARN),
+				}, aws.String("arn:aws:iam::444455556666:role/target-role"))
+			},
+			expectedErr: `error updating pod identity association "default/default": cannot enable workload identity while the association has a target role ` +
+				`(arn:aws:iam::444455556666:role/target-role); clear targetRoleARN (--target-role-arn) in the same update`,
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(0))
+				eksAPI.AssertNotCalled(GinkgoT(), "UpdatePodIdentityAssociation", mock.Anything, mock.Anything)
+			},
+		}),
+
+		Entry("enabling workload identity is allowed together with clearing the target role", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					TargetRoleARN:      aws.String(""),
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(true),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				associationID, roleARN := mockEksctlOwnedRoleWithStoredConfig(stackManager, eksAPI, &ekstypes.WorkloadIdentityConfigResponse{
+					Enabled:     aws.Bool(false),
+					TemplateArn: aws.String(workloadIdentityTemplateARN),
+					ProviderArn: aws.String(workloadIdentityProviderARN),
+				}, aws.String("arn:aws:iam::444455556666:role/target-role"))
+				stackManager.MustUpdateStackReturns(nil)
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String(roleARN),
+					TargetRoleArn: aws.String(""),
+					WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigRequest{
+						Enabled: aws.Bool(true),
+					},
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil).Once()
+			},
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(1))
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
+
+		Entry("an update that leaves workload identity disabled keeps working for an association with a target role", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:            "default",
+					ServiceAccountName:   "default",
+					PermissionPolicyARNs: []string{"arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				mockEksctlOwnedRoleWithStoredConfig(stackManager, eksAPI, nil, aws.String("arn:aws:iam::444455556666:role/target-role"))
+				stackManager.MustUpdateStackReturns(&manager.NoChangeError{Msg: "no changes found"})
+			},
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(1))
+				eksAPI.AssertNotCalled(GinkgoT(), "UpdatePodIdentityAssociation", mock.Anything, mock.Anything)
+			},
+		}),
+
+		Entry("disable workload identity for a role not created by eksctl", updateEntry{
+			podIdentityAssociations: []api.PodIdentityAssociation{
+				{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+					RoleARN:            "arn:aws:iam::1234567:role/Role",
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled: aws.Bool(false),
+					},
+				},
+			},
+			mockCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				podIdentifier := podidentityassociation.Identifier{
+					Namespace:          "default",
+					ServiceAccountName: "default",
+				}
+				mockListStackNames(stackManager, nil)
+				associationID := fmt.Sprintf("%x", sha1.Sum([]byte(makeIRSAv2StackName(podIdentifier))))
+				mockListPodIdentityAssociations(eksAPI, podIdentifier, []ekstypes.PodIdentityAssociationSummary{
+					{
+						AssociationId: aws.String(associationID),
+					},
+				}, nil)
+				eksAPI.On("DescribePodIdentityAssociation", mock.Anything, &eks.DescribePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+				}).Return(&eks.DescribePodIdentityAssociationOutput{
+					Association: &ekstypes.PodIdentityAssociation{
+						AssociationId: aws.String(associationID),
+						RoleArn:       aws.String("arn:aws:iam::1234567:role/Role"),
+					},
+				}, nil)
+				eksAPI.On("UpdatePodIdentityAssociation", mock.Anything, &eks.UpdatePodIdentityAssociationInput{
+					AssociationId: aws.String(associationID),
+					ClusterName:   aws.String(clusterName),
+					RoleArn:       aws.String("arn:aws:iam::1234567:role/Role"),
+					WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigRequest{
+						Enabled: aws.Bool(false),
+					},
+				}).Return(&eks.UpdatePodIdentityAssociationOutput{}, nil)
+			},
+
+			expectedCalls: func(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS) {
+				Expect(stackManager.MustUpdateStackCallCount()).To(Equal(0))
+				eksAPI.AssertExpectations(GinkgoT())
+			},
+		}),
 	)
 })
+
+const (
+	workloadIdentityTemplateARN = "arn:aws:iam::1234567:workload-identity-template/my-template"
+	workloadIdentityProviderARN = "arn:aws:iam::1234567:workload-identity-provider/my-provider"
+)
+
+// mockEksctlOwnedRole mocks the default/default association with a role owned by an eksctl IAM resources stack.
+// storedWorkloadIdentity sets whether workload identity is enabled on the association before the update.
+// It returns the association ID and role ARN.
+func mockEksctlOwnedRole(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS, storedWorkloadIdentity bool) (string, string) {
+	return mockEksctlOwnedRoleWithStoredConfig(stackManager, eksAPI, &ekstypes.WorkloadIdentityConfigResponse{
+		Enabled:     aws.Bool(storedWorkloadIdentity),
+		TemplateArn: aws.String(workloadIdentityTemplateARN),
+		ProviderArn: aws.String(workloadIdentityProviderARN),
+	}, nil)
+}
+
+// mockEksctlOwnedRoleWithStoredConfig is like mockEksctlOwnedRole, with the given workload identity config stored on the association.
+func mockEksctlOwnedRoleWithStoredConfig(stackManager *managerfakes.FakeStackManager, eksAPI *mocksv2.EKS, stored *ekstypes.WorkloadIdentityConfigResponse, storedTargetRoleARN *string) (string, string) {
+	podIdentifier := podidentityassociation.Identifier{
+		Namespace:          "default",
+		ServiceAccountName: "default",
+	}
+	mockListStackNames(stackManager, []podidentityassociation.Identifier{podIdentifier})
+
+	stackName := makeIRSAv2StackName(podIdentifier)
+	associationID := fmt.Sprintf("%x", sha1.Sum([]byte(stackName)))
+	roleARN := "arn:aws:iam::1234567:role/Role"
+
+	mockListPodIdentityAssociations(eksAPI, podIdentifier, []ekstypes.PodIdentityAssociationSummary{
+		{
+			AssociationId: aws.String(associationID),
+		},
+	}, nil)
+	eksAPI.On("DescribePodIdentityAssociation", mock.Anything, &eks.DescribePodIdentityAssociationInput{
+		AssociationId: aws.String(associationID),
+		ClusterName:   aws.String(clusterName),
+	}).Return(&eks.DescribePodIdentityAssociationOutput{
+		Association: &ekstypes.PodIdentityAssociation{
+			AssociationId:          aws.String(associationID),
+			RoleArn:                aws.String(roleARN),
+			TargetRoleArn:          storedTargetRoleARN,
+			WorkloadIdentityConfig: stored,
+		},
+	}, nil)
+
+	stackManager.DescribeStackReturns(&cfntypes.Stack{
+		StackName: aws.String(stackName),
+		Outputs: []cfntypes.Output{
+			{
+				OutputKey:   aws.String(outputs.IAMServiceAccountRoleName),
+				OutputValue: aws.String(roleARN),
+			},
+		},
+		Capabilities: []cfntypes.Capability{cfntypes.CapabilityCapabilityIam},
+	}, nil)
+	return associationID, roleARN
+}
+
+// renderedTemplate returns the IAM resources template from the first MustUpdateStack call.
+func renderedTemplate(stackManager *managerfakes.FakeStackManager) string {
+	_, options := stackManager.MustUpdateStackArgsForCall(0)
+	return string(options.TemplateData.(manager.TemplateBody))
+}
 
 func mockListPodIdentityAssociations(eksAPI *mocksv2.EKS, podID podidentityassociation.Identifier, output []ekstypes.PodIdentityAssociationSummary, err error) {
 	eksAPI.On("ListPodIdentityAssociations", mock.Anything, &eks.ListPodIdentityAssociationsInput{

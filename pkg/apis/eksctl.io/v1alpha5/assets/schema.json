@@ -3157,6 +3157,11 @@
         },
         "wellKnownPolicies": {
           "$ref": "#/definitions/WellKnownPolicies"
+        },
+        "workloadIdentityConfig": {
+          "$ref": "#/definitions/PodIdentityWorkloadIdentityConfig",
+          "description": "configures IAM Workload Identity for this pod identity association. The workload identity provider and template must be created separately; eksctl does not create them.",
+          "x-intellij-html-description": "configures IAM Workload Identity for this pod identity association. The workload identity provider and template must be created separately; eksctl does not create them."
         }
       },
       "preferredOrder": [
@@ -3173,9 +3178,37 @@
         "tags",
         "targetRoleARN",
         "disableSessionTags",
-        "policy"
+        "policy",
+        "workloadIdentityConfig"
       ],
       "additionalProperties": false
+    },
+    "PodIdentityWorkloadIdentityConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "specifies whether workload identity is enabled for the association. Required when creating an association. On update, omit it to keep the current value.",
+          "x-intellij-html-description": "specifies whether workload identity is enabled for the association. Required when creating an association. On update, omit it to keep the current value."
+        },
+        "providerARN": {
+          "type": "string",
+          "description": "ARN of the IAM Workload Identity provider. TemplateARN and ProviderARN must be specified together.",
+          "x-intellij-html-description": "ARN of the IAM Workload Identity provider. TemplateARN and ProviderARN must be specified together."
+        },
+        "templateARN": {
+          "type": "string",
+          "description": "ARN of the IAM workload identity template. The template must be in the same account as the cluster. TemplateARN and ProviderARN must be specified together.",
+          "x-intellij-html-description": "ARN of the IAM workload identity template. The template must be in the same account as the cluster. TemplateARN and ProviderARN must be specified together."
+        }
+      },
+      "preferredOrder": [
+        "enabled",
+        "templateARN",
+        "providerARN"
+      ],
+      "additionalProperties": false,
+      "description": "holds the IAM Workload Identity configuration for a pod identity association.",
+      "x-intellij-html-description": "holds the IAM Workload Identity configuration for a pod identity association."
     },
     "PrivateCluster": {
       "properties": {

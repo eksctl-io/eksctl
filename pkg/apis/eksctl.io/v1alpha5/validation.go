@@ -2084,6 +2084,9 @@ func validateAddonPodIdentityAssociations(addons []*Addon) error {
 				if pia.Tags != nil {
 					return makeAddonErr("tags is not supported for addon.podIdentityAssociations")
 				}
+				if pia.WorkloadIdentityConfig != nil {
+					return makeAddonErr("workloadIdentityConfig is not supported for addon.podIdentityAssociations")
+				}
 				if err := validatePermissionPolicyName(pia); err != nil {
 					return makeAddonErr(err.Error())
 				}

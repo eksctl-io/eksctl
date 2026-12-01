@@ -492,6 +492,7 @@ func doCreateCluster(cmd *cmdutils.Cmd, ngFilter *filter.NodeGroupFilter, params
 			if err != nil {
 				return fmt.Errorf("creating pod identity associations: %w", err)
 			}
+			podidentityassociation.WarnIfAgentDoesNotSupportWorkloadIdentity(ctx, ctl.AWSProvider.EKS(), cfg.Metadata.Name, cfg.IAM.PodIdentityAssociations)
 			if err := podidentityassociation.NewCreator(
 				cfg.Metadata.Name,
 				stackManager,

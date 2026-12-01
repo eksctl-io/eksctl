@@ -51,6 +51,64 @@ type UpdateConfig struct {
 	AssociationID          string
 	HasIAMResourcesStack   bool
 	StackName              string
+	// StoredWorkloadIdentityEnabled reports whether workload identity is enabled on the association before the update.
+	StoredWorkloadIdentityEnabled bool
+	// StoredWorkloadIdentityTemplateARN and StoredWorkloadIdentityProviderARN are the template and provider ARNs
+	// stored on the association before the update. They are empty if workload identity was never configured.
+	StoredWorkloadIdentityTemplateARN string
+	StoredWorkloadIdentityProviderARN string
+	// StoredTargetRoleARN is the target role ARN stored on the association before the update.
+	StoredTargetRoleARN string
+}
+
+// validateWorkloadIdentityARNs returns an error if the update enables workload identity but neither the request nor the
+// association has both a template and a provider ARN, which EKS rejects. Checking it before updating the role stack
+// avoids changing the role's trust policy for an update that cannot succeed.
+func (c *UpdateConfig) validateWorkloadIdentityARNs() error {
+	if !c.workloadIdentityEnabled() {
+		return nil
+	}
+	if w := c.PodIdentityAssociation.WorkloadIdentityConfig; w != nil && aws.ToString(w.TemplateARN) != "" && aws.ToString(w.ProviderARN) != "" {
+		return nil
+	}
+	if c.StoredWorkloadIdentityTemplateARN != "" && c.StoredWorkloadIdentityProviderARN != "" {
+		return nil
+	}
+	return errors.New("cannot enable workload identity: the association has no workload identity template and provider stored, " +
+		"so both ARNs must be specified (workloadIdentityConfig.templateARN and workloadIdentityConfig.providerARN, " +
+		"or --workload-identity-template-arn and --workload-identity-provider-arn)")
+}
+
+// validateWorkloadIdentityTargetRole returns an error if the association would have both workload identity enabled and a
+// target role after the update. EKS rejects that combination, and checking it up front keeps the role stack from being
+// updated for an update that cannot succeed. A target role can be used together with disabling workload identity, and
+// workload identity can be enabled together with clearing the target role.
+func (c *UpdateConfig) validateWorkloadIdentityTargetRole() error {
+	if !c.workloadIdentityEnabled() {
+		return nil
+	}
+	if target := c.PodIdentityAssociation.TargetRoleARN; target != nil {
+		if *target != "" {
+			return errors.New("cannot set targetRoleARN (--target-role-arn) while workload identity is enabled; " +
+				"to use a target role, disable workload identity in the same update")
+		}
+		// The target role is being cleared.
+		return nil
+	}
+	if c.StoredTargetRoleARN != "" {
+		return fmt.Errorf("cannot enable workload identity while the association has a target role (%s); "+
+			"clear targetRoleARN (--target-role-arn) in the same update", c.StoredTargetRoleARN)
+	}
+	return nil
+}
+
+// workloadIdentityEnabled reports whether workload identity is enabled on the association after the update.
+// An update that omits workloadIdentityConfig.enabled keeps the stored value, matching the EKS API.
+func (c *UpdateConfig) workloadIdentityEnabled() bool {
+	if w := c.PodIdentityAssociation.WorkloadIdentityConfig; w != nil && w.Enabled != nil {
+		return *w.Enabled
+	}
+	return c.StoredWorkloadIdentityEnabled
 }
 
 // Update updates the specified pod identity associations.
@@ -98,11 +156,12 @@ func (u *Updater) update(ctx context.Context, updateConfig *UpdateConfig, podIde
 			return err
 		}
 
-		// If there's no change to the IAM role, policy or pod identity association properties, return early
+		// If there's no change to the IAM role, policy or pod identity association properties, return early.
 		if !hasChanged &&
 			updateConfig.PodIdentityAssociation.TargetRoleARN == nil &&
 			updateConfig.PodIdentityAssociation.Policy == nil &&
-			updateConfig.PodIdentityAssociation.DisableSessionTags == nil {
+			updateConfig.PodIdentityAssociation.DisableSessionTags == nil &&
+			updateConfig.PodIdentityAssociation.WorkloadIdentityConfig == nil {
 			return nil
 		}
 		roleARN = newRoleARN
@@ -118,6 +177,8 @@ func (u *Updater) updatePodIdentityAssociation(ctx context.Context, roleARN stri
 		TargetRoleArn:      updateConfig.PodIdentityAssociation.TargetRoleARN,
 		DisableSessionTags: updateConfig.PodIdentityAssociation.DisableSessionTags,
 		Policy:             updateConfig.PodIdentityAssociation.Policy,
+
+		WorkloadIdentityConfig: toWorkloadIdentityConfigRequest(updateConfig.PodIdentityAssociation.WorkloadIdentityConfig),
 	}); err != nil {
 		return fmt.Errorf("(associationID: %s, roleARN: %s): %w", updateConfig.AssociationID, roleARN, err)
 	}
@@ -167,12 +228,25 @@ func (u *Updater) makeUpdate(ctx context.Context, pia api.PodIdentityAssociation
 		if err := updateValidator.ValidateRoleUpdate(pia, *describeOutput.Association, hasStack); err != nil {
 			return nil, err
 		}
-		return &UpdateConfig{
+		updateConfig := &UpdateConfig{
 			PodIdentityAssociation: pia,
 			AssociationID:          *describeOutput.Association.AssociationId,
 			HasIAMResourcesStack:   hasStack,
 			StackName:              stackName,
-		}, nil
+		}
+		updateConfig.StoredTargetRoleARN = aws.ToString(describeOutput.Association.TargetRoleArn)
+		if w := describeOutput.Association.WorkloadIdentityConfig; w != nil {
+			updateConfig.StoredWorkloadIdentityEnabled = aws.ToBool(w.Enabled)
+			updateConfig.StoredWorkloadIdentityTemplateARN = aws.ToString(w.TemplateArn)
+			updateConfig.StoredWorkloadIdentityProviderARN = aws.ToString(w.ProviderArn)
+		}
+		if err := updateConfig.validateWorkloadIdentityARNs(); err != nil {
+			return nil, err
+		}
+		if err := updateConfig.validateWorkloadIdentityTargetRole(); err != nil {
+			return nil, err
+		}
+		return updateConfig, nil
 	}
 }
 
@@ -203,10 +277,12 @@ func (r *RoleUpdateValidator) ValidateRoleUpdate(pia api.PodIdentityAssociation,
 			TargetRoleARN:      pia.TargetRoleARN,
 			DisableSessionTags: pia.DisableSessionTags,
 			Policy:             pia.Policy,
+
+			WorkloadIdentityConfig: pia.WorkloadIdentityConfig,
 		}
 
 		if !reflect.DeepEqual(pia, podIDWithCrossAccountFields) {
-			return errors.New("only namespace, serviceAccountName, roleARN and policy can be specified if the role was not created by eksctl")
+			return errors.New("only namespace, serviceAccountName, roleARN, targetRoleARN, disableSessionTags, policy and workloadIdentityConfig can be specified if the role was not created by eksctl")
 		}
 	}
 	return nil
