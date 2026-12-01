@@ -51,6 +51,8 @@ func (t *createPodIdentityAssociationTask) Do(errorCh chan error) error {
 		Tags:               t.podIdentityAssociation.Tags,
 		DisableSessionTags: t.podIdentityAssociation.DisableSessionTags,
 		Policy:             t.podIdentityAssociation.Policy,
+
+		WorkloadIdentityConfig: toWorkloadIdentityConfigRequest(t.podIdentityAssociation.WorkloadIdentityConfig),
 	}
 
 	// Add target role ARN if specified (for cross-account access)
@@ -73,6 +75,18 @@ func (t *createPodIdentityAssociationTask) Do(errorCh chan error) error {
 	logger.Info(fmt.Sprintf("created pod identity association for service account %q in namespace %q",
 		t.podIdentityAssociation.ServiceAccountName, t.podIdentityAssociation.Namespace))
 	return nil
+}
+
+// toWorkloadIdentityConfigRequest converts the eksctl workload identity config to the EKS API type.
+func toWorkloadIdentityConfigRequest(c *api.PodIdentityWorkloadIdentityConfig) *ekstypes.WorkloadIdentityConfigRequest {
+	if c == nil {
+		return nil
+	}
+	return &ekstypes.WorkloadIdentityConfigRequest{
+		Enabled:     c.Enabled,
+		TemplateArn: c.TemplateARN,
+		ProviderArn: c.ProviderARN,
+	}
 }
 
 type trustPolicyUpdater struct {

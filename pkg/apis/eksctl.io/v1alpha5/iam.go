@@ -216,6 +216,62 @@ type PodIdentityAssociation struct {
 	// +optional
 	// Policy is the optional policy that applies additional restrictions to this pod identity association beyond the IAM policies attached to the IAM role.
 	Policy *string `json:"policy,omitempty"`
+
+	// +optional
+	// WorkloadIdentityConfig configures IAM Workload Identity for this pod identity association.
+	// The workload identity provider and template must be created separately; eksctl does not create them.
+	WorkloadIdentityConfig *PodIdentityWorkloadIdentityConfig `json:"workloadIdentityConfig,omitempty"`
+}
+
+// PodIdentityWorkloadIdentityConfig holds the IAM Workload Identity configuration for a pod identity association.
+type PodIdentityWorkloadIdentityConfig struct {
+	// Enabled specifies whether workload identity is enabled for the association.
+	// Required when creating an association. On update, omit it to keep the current value.
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// TemplateARN is the ARN of the IAM workload identity template. The template must be in the same account as the cluster.
+	// TemplateARN and ProviderARN must be specified together.
+	// +optional
+	TemplateARN *string `json:"templateARN,omitempty"`
+
+	// ProviderARN is the ARN of the IAM Workload Identity provider.
+	// TemplateARN and ProviderARN must be specified together.
+	// +optional
+	ProviderARN *string `json:"providerARN,omitempty"`
+}
+
+// IsEnabled returns true if workload identity is explicitly enabled.
+func (w *PodIdentityWorkloadIdentityConfig) IsEnabled() bool {
+	return w != nil && IsEnabled(w.Enabled)
+}
+
+// ValidatePodIdentityWorkloadIdentityConfig validates the workloadIdentityConfig of a pod identity association.
+// isCreate indicates whether the association is being created, in which case enabled is required.
+func ValidatePodIdentityWorkloadIdentityConfig(pia PodIdentityAssociation, path string, isCreate bool) error {
+	w := pia.WorkloadIdentityConfig
+	if w == nil {
+		return nil
+	}
+	path += ".workloadIdentityConfig"
+	if isCreate && w.Enabled == nil {
+		return fmt.Errorf("%s.enabled must be set", path)
+	}
+	if (w.TemplateARN == nil) != (w.ProviderARN == nil) {
+		return fmt.Errorf("%[1]s.templateARN and %[1]s.providerARN must be specified together", path)
+	}
+	if w.IsEnabled() {
+		if isCreate && (w.TemplateARN == nil || *w.TemplateARN == "" || *w.ProviderARN == "") {
+			return fmt.Errorf("%[1]s.templateARN and %[1]s.providerARN must be set when %[1]s.enabled is true", path)
+		}
+		if w.TemplateARN != nil && (*w.TemplateARN == "" || *w.ProviderARN == "") {
+			return fmt.Errorf("%[1]s.templateARN and %[1]s.providerARN cannot be cleared while %[1]s.enabled is true", path)
+		}
+		if IsSetAndNonEmptyString(pia.TargetRoleARN) {
+			return fmt.Errorf("targetRoleARN cannot be specified when %s.enabled is true", path)
+		}
+	}
+	return nil
 }
 
 func (p PodIdentityAssociation) NameString() string {

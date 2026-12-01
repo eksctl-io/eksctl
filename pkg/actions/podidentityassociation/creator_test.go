@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
+	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	kubeclientfakes "k8s.io/client-go/kubernetes/fake"
@@ -164,6 +165,38 @@ var _ = Describe("Create", func() {
 						Expect(*input.RoleArn).To(Equal(roleARN))
 						Expect(*input.TargetRoleArn).To(Equal("arn:aws:iam::444455556666:role/TargetRole"))
 						Expect(*input.DisableSessionTags).To(BeTrue())
+					}).
+					Return(&awseks.CreatePodIdentityAssociationOutput{}, nil).
+					Once()
+			},
+			expectedCreateStackCalls: 0,
+		}),
+
+		Entry("creates a pod identity association with workload identity enabled", createPodIdentityAssociationEntry{
+			toBeCreated: []api.PodIdentityAssociation{
+				{
+					Namespace:          namespace,
+					ServiceAccountName: serviceAccountName1,
+					RoleARN:            roleARN,
+					WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+						Enabled:     aws.Bool(true),
+						TemplateARN: aws.String("arn:aws:iam::111122223333:workload-identity-template/my-template"),
+						ProviderARN: aws.String("arn:aws:iam::111122223333:workload-identity-provider/my-provider"),
+					},
+				},
+			},
+			mockEKS: func(provider *mockprovider.MockProvider) {
+				mockProvider.MockEKS().
+					On("CreatePodIdentityAssociation", mock.Anything, mock.Anything).
+					Run(func(args mock.Arguments) {
+						Expect(args).To(HaveLen(2))
+						input := args[1].(*awseks.CreatePodIdentityAssociationInput)
+						Expect(input.WorkloadIdentityConfig).To(Equal(&ekstypes.WorkloadIdentityConfigRequest{
+							Enabled:     aws.Bool(true),
+							TemplateArn: aws.String("arn:aws:iam::111122223333:workload-identity-template/my-template"),
+							ProviderArn: aws.String("arn:aws:iam::111122223333:workload-identity-provider/my-provider"),
+						}))
+						Expect(input.TargetRoleArn).To(BeNil())
 					}).
 					Return(&awseks.CreatePodIdentityAssociationOutput{}, nil).
 					Once()

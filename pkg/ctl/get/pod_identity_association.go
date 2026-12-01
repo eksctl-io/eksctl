@@ -95,4 +95,7 @@ func addPodIdentityAssociationSummaryTableColumns(printer *printers.TablePrinter
 	printer.AddColumn("OWNER ARN", func(s podidentityassociation.Summary) string {
 		return s.OwnerARN
 	})
+	printer.AddColumn("WORKLOAD IDENTITY", func(s podidentityassociation.Summary) string {
+		return s.WorkloadIdentityStatus()
+	})
 }

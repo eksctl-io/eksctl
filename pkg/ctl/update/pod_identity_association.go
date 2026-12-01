@@ -56,6 +56,9 @@ func updatePodIdentityAssociation(cmd *cmdutils.Cmd) {
 				options.Policy = &policy
 			}
 		})
+		cmdutils.AddWorkloadIdentityFlags(cmd, fs, true, func(c *api.PodIdentityWorkloadIdentityConfig) {
+			options.WorkloadIdentityConfig = c
+		})
 	})
 
 	cmdutils.AddCommonFlagsForAWS(cmd, &cmd.ProviderConfig, false)
@@ -93,11 +96,14 @@ func doUpdatePodIdentityAssociation(cmd *cmdutils.Cmd, options cmdutils.UpdatePo
 				TargetRoleARN:      options.TargetRoleARN,
 				DisableSessionTags: options.DisableSessionTags,
 				Policy:             options.Policy,
+
+				WorkloadIdentityConfig: options.WorkloadIdentityConfig,
 			},
 		}
 	}
 
 	stackManager := ctl.NewStackManager(cfg)
+	podidentityassociation.WarnIfAgentDoesNotSupportWorkloadIdentity(ctx, ctl.AWSProvider.EKS(), cfg.Metadata.Name, cfg.IAM.PodIdentityAssociations)
 	updater := &podidentityassociation.Updater{
 		ClusterName:  cfg.Metadata.Name,
 		APIUpdater:   ctl.AWSProvider.EKS(),

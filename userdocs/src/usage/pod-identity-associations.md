@@ -459,6 +459,43 @@ managedNodeGroups:
     maxSize: 3
 ```
 
+## IAM Workload Identity
+
+IAM Workload Identity gives each workload a SPIFFE identity in addition to the permissions granted by its IAM role. It is enabled on a pod identity association by setting `workloadIdentityConfig`.
+
+eksctl does not create the IAM Workload Identity provider or template; create them in IAM before enabling workload identity.
+
+```yaml
+iam:
+  podIdentityAssociations:
+  - namespace: payments
+    serviceAccountName: checkout-sa
+    permissionPolicyARNs: ["arn:aws:iam::111122223333:policy/checkout-policy"]
+    workloadIdentityConfig:
+      enabled: true
+      templateARN: arn:aws:iam::111122223333:workload-identity-template/my-template
+      providerARN: arn:aws:iam::111122223333:workload-identity-provider/my-provider
+```
+
+The same can be done with flags:
+
+```console
+eksctl create podidentityassociation --cluster my-cluster --namespace payments --service-account-name checkout-sa \
+  --role-arn arn:aws:iam::111122223333:role/checkout-role \
+  --workload-identity-template-arn arn:aws:iam::111122223333:workload-identity-template/my-template \
+  --workload-identity-provider-arn arn:aws:iam::111122223333:workload-identity-provider/my-provider
+```
+
+To disable workload identity on an existing association, set `enabled: false`, or use `eksctl update podidentityassociation --disable-workload-identity`. The template and provider ARNs are kept, so `--enable-workload-identity` turns it back on without providing them again. Enabling workload identity on an association that has no template and provider stored requires both ARNs.
+
+Keep the following in mind:
+
+- `templateARN` and `providerARN` must be specified together.
+- Workload identity cannot be enabled on an association that sets `targetRoleARN`, and a target role cannot be set on an association that has workload identity enabled. To switch between the two, enable workload identity and clear `targetRoleARN` in the same update, or disable workload identity and set `targetRoleARN` in the same update.
+- `workloadIdentityConfig` is not supported for `addons[].podIdentityAssociations`.
+- Workload identity applies only to pods created after it is enabled.
+- Workload identity requires version v1.5.0-eksbuild.3 or later of the `eks-pod-identity-agent` addon. eksctl warns if the installed addon is older. On EKS Auto Mode clusters the agent is part of the node AMI, so the check is skipped.
+
 ## Further references
 
 [Official AWS Userdocs for EKS Add-ons support for pod identities](https://docs.aws.amazon.com/eks/latest/userguide/add-ons-iam.html)

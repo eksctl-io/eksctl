@@ -3050,6 +3050,17 @@ var _ = Describe("ClusterConfig validation", func() {
 				},
 			},
 		}, fmt.Sprintf("tags is not supported for addon.podIdentityAssociations (addon: %s)", api.VPCCNIAddon)),
+		Entry("workloadIdentityConfig specified", []*api.Addon{
+			{
+				Name: api.VPCCNIAddon,
+				PodIdentityAssociations: &[]api.PodIdentityAssociation{
+					{
+						ServiceAccountName:     "aws-node",
+						WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{Enabled: aws.Bool(true)},
+					},
+				},
+			},
+		}, fmt.Sprintf("workloadIdentityConfig is not supported for addon.podIdentityAssociations (addon: %s)", api.VPCCNIAddon)),
 		Entry("pod identity associations specified with useDefaultPodIdentityAssociations", []*api.Addon{
 			{
 				Name:                              api.VPCCNIAddon,
