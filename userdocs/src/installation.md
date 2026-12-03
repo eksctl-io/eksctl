@@ -115,15 +115,18 @@ For every release and RC a container image is pushed to ECR repository `public.e
 docker run --rm -it public.ecr.aws/eksctl/eksctl version
 ```
 
+### Homebrew
+
+On macOS and Linux, `eksctl` can be installed with [Homebrew](https://brew.sh) from the
+[AWS tap](https://github.com/aws/homebrew-tap):
+
+```bash
+brew tap aws/tap
+brew install aws/tap/eksctl
+```
+
 ### Third-Party Installers (Not Recommended)
 #### For MacOS
-[Homebrew](https://brew.sh)
-
-```
-brew tap weaveworks/tap
-brew install weaveworks/tap/eksctl
-```
-
 [MacPorts](https://www.macports.org)
 
 ```
