@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/weaveworks/eksctl/pkg/awsapi"
 )
@@ -14,6 +15,27 @@ type Summary struct {
 	ServiceAccountName string
 	RoleARN            string
 	OwnerARN           string
+	// WorkloadIdentityConfig is nil if workload identity was never configured for the association.
+	WorkloadIdentityConfig *WorkloadIdentityConfigSummary `json:",omitempty"`
+}
+
+// WorkloadIdentityConfigSummary holds the stored IAM Workload Identity configuration of an association.
+type WorkloadIdentityConfigSummary struct {
+	Enabled     bool
+	TemplateARN string
+	ProviderARN string
+}
+
+// WorkloadIdentityStatus returns "enabled" or "disabled", or "" if workload identity was never configured.
+func (s Summary) WorkloadIdentityStatus() string {
+	switch {
+	case s.WorkloadIdentityConfig == nil:
+		return ""
+	case s.WorkloadIdentityConfig.Enabled:
+		return "enabled"
+	default:
+		return "disabled"
+	}
 }
 
 type Getter struct {
@@ -63,6 +85,15 @@ func (g *Getter) GetPodIdentityAssociations(ctx context.Context, namespace, serv
 		}
 		if describeOut.Association.OwnerArn != nil {
 			summary.OwnerARN = *describeOut.Association.OwnerArn
+		}
+		// EKS stores {enabled: false} with no ARNs when workload identity is disabled on an association that never had it,
+		// which is the same as never configured.
+		if w := describeOut.Association.WorkloadIdentityConfig; w != nil && (aws.ToBool(w.Enabled) || aws.ToString(w.TemplateArn) != "" || aws.ToString(w.ProviderArn) != "") {
+			summary.WorkloadIdentityConfig = &WorkloadIdentityConfigSummary{
+				Enabled:     aws.ToBool(w.Enabled),
+				TemplateARN: aws.ToString(w.TemplateArn),
+				ProviderARN: aws.ToString(w.ProviderArn),
+			}
 		}
 		summaries = append(summaries, summary)
 	}

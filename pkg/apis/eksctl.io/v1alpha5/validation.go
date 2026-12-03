@@ -774,6 +774,12 @@ func (c *ClusterConfig) validateKubernetesNetworkConfig() error {
 	if c.KubernetesNetworkConfig == nil {
 		return nil
 	}
+	if err := ValidateElasticLoadBalancing(c); err != nil {
+		return err
+	}
+	if err := ValidateElasticLoadBalancingMatchesAutoMode(c); err != nil {
+		return err
+	}
 	if c.KubernetesNetworkConfig.ServiceIPv4CIDR != "" {
 		if c.IPv6Enabled() {
 			return errors.New("service IPv4 CIDR is not supported with IPv6")
@@ -827,6 +833,34 @@ func (c *ClusterConfig) validateKubernetesNetworkConfig() error {
 		return fmt.Errorf("invalid value %q for ipFamily; allowed are %s and %s", c.KubernetesNetworkConfig.IPFamily, IPV4Family, IPV6Family)
 	}
 
+	return nil
+}
+
+// ValidateElasticLoadBalancing validates the load balancing capability config.
+func ValidateElasticLoadBalancing(clusterConfig *ClusterConfig) error {
+	knc := clusterConfig.KubernetesNetworkConfig
+	if knc == nil || knc.ElasticLoadBalancing == nil {
+		return nil
+	}
+	gatewayAPI := knc.ElasticLoadBalancing.GatewayAPI
+	if gatewayAPI == nil {
+		return nil
+	}
+	if !clusterConfig.ElasticLoadBalancingEnabled() {
+		return errors.New("cannot set kubernetesNetworkConfig.elasticLoadBalancing.gatewayApi when the load balancing capability is disabled")
+	}
+	if gatewayAPI.CRDs == nil || gatewayAPI.CRDs.Managed == nil {
+		return errors.New("kubernetesNetworkConfig.elasticLoadBalancing.gatewayApi.crds.managed must be set to either true or false")
+	}
+	return nil
+}
+
+// ValidateElasticLoadBalancingMatchesAutoMode validates that the load balancing capability matches autoModeConfig.enabled,
+// as EKS rejects a request that enables or disables one without the other.
+func ValidateElasticLoadBalancingMatchesAutoMode(clusterConfig *ClusterConfig) error {
+	if clusterConfig.ElasticLoadBalancingEnabled() != clusterConfig.IsAutoModeEnabled() {
+		return errors.New("kubernetesNetworkConfig.elasticLoadBalancing.enabled must match autoModeConfig.enabled")
+	}
 	return nil
 }
 
@@ -1141,7 +1175,7 @@ func ValidateNodeGroup(i int, ng *NodeGroup, cfg *ClusterConfig) error {
 	}
 
 	if ng.AMI != "" && ng.OverrideBootstrapCommand == nil &&
-		ng.AMIFamily != NodeImageFamilyAmazonLinux2023 &&
+		!IsNodeadmImage(ng.AMIFamily) &&
 		!IsBottlerocketImage(ng.AMIFamily) &&
 		!IsWindowsImage(ng.AMIFamily) {
 		return fmt.Errorf("%[1]s.overrideBootstrapCommand is required when using a custom AMI based on %s (%[1]s.ami)", path, ng.AMIFamily)
@@ -1208,10 +1242,11 @@ func ValidateNodeGroup(i int, ng *NodeGroup, cfg *ClusterConfig) error {
 		return err
 	}
 
+	if ng.ContainerRuntime != nil && IsNodeadmImage(ng.AMIFamily) && *ng.ContainerRuntime != ContainerRuntimeContainerD {
+		return fmt.Errorf("only %s is supported for container runtime on %s nodes", ContainerRuntimeContainerD, ng.AMIFamily)
+	}
+
 	if ng.ContainerRuntime != nil {
-		if ng.AMIFamily == NodeImageFamilyAmazonLinux2023 && *ng.ContainerRuntime != ContainerRuntimeContainerD {
-			return fmt.Errorf("only %s is supported for container runtime on %s nodes", ContainerRuntimeContainerD, NodeImageFamilyAmazonLinux2023)
-		}
 		if *ng.ContainerRuntime != ContainerRuntimeDockerD && *ng.ContainerRuntime != ContainerRuntimeContainerD && *ng.ContainerRuntime != ContainerRuntimeDockerForWindows {
 			return fmt.Errorf("only %s, %s and %s are supported for container runtime", ContainerRuntimeContainerD, ContainerRuntimeDockerD, ContainerRuntimeDockerForWindows)
 		}
@@ -1588,7 +1623,7 @@ func ValidateManagedNodeGroup(index int, ng *ManagedNodeGroup) error {
 			return fmt.Errorf("cannot set amiFamily to %s when using a custom AMI for managed nodes, only %s are supported", ng.AMIFamily,
 				strings.Join(slices.Concat(SupportedAmazonLinuxImages, SupportedBottlerocketImages, SupportedUbuntuImages), ", "))
 		}
-		if ng.OverrideBootstrapCommand == nil && ng.AMIFamily != NodeImageFamilyAmazonLinux2023 && !IsBottlerocketImage(ng.AMIFamily) {
+		if ng.OverrideBootstrapCommand == nil && !IsNodeadmImage(ng.AMIFamily) && !IsBottlerocketImage(ng.AMIFamily) {
 			return fmt.Errorf("%[1]s.overrideBootstrapCommand is required when using a custom AMI based on %s (%[1]s.ami)", path, ng.AMIFamily)
 		}
 		notSupportedWithCustomAMIErr := func(field string) error {
@@ -1604,7 +1639,7 @@ func ValidateManagedNodeGroup(index int, ng *ManagedNodeGroup) error {
 			return notSupportedWithCustomAMIErr("releaseVersion")
 		}
 
-	case ng.OverrideBootstrapCommand != nil && ng.AMIFamily != NodeImageFamilyAmazonLinux2023:
+	case ng.OverrideBootstrapCommand != nil && !IsNodeadmImage(ng.AMIFamily):
 		return fmt.Errorf("%s.overrideBootstrapCommand can only be set when a custom AMI (%s.ami) is specified", path, path)
 	}
 
@@ -1803,7 +1838,20 @@ func supportedAMIFamiliesForOS(isOSImage func(string) bool) []string {
 func IsAmazonLinuxImage(imageFamily string) bool {
 	switch imageFamily {
 	case NodeImageFamilyAmazonLinux2023,
+		NodeImageFamilyAmazonLinux2027,
 		NodeImageFamilyAmazonLinux2:
+		return true
+
+	default:
+		return false
+	}
+}
+
+// IsNodeadmImage reports whether nodes of the specified AMI family are bootstrapped by nodeadm.
+func IsNodeadmImage(imageFamily string) bool {
+	switch imageFamily {
+	case NodeImageFamilyAmazonLinux2023,
+		NodeImageFamilyAmazonLinux2027:
 		return true
 
 	default:
@@ -2035,6 +2083,9 @@ func validateAddonPodIdentityAssociations(addons []*Addon) error {
 				}
 				if pia.Tags != nil {
 					return makeAddonErr("tags is not supported for addon.podIdentityAssociations")
+				}
+				if pia.WorkloadIdentityConfig != nil {
+					return makeAddonErr("workloadIdentityConfig is not supported for addon.podIdentityAssociations")
 				}
 				if err := validatePermissionPolicyName(pia); err != nil {
 					return makeAddonErr(err.Error())

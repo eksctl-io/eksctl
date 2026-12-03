@@ -1330,6 +1330,27 @@
       "description": "holds control plane scaling configuration.",
       "x-intellij-html-description": "holds control plane scaling configuration."
     },
+    "ElasticLoadBalancing": {
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "enables or disables the load balancing capability",
+          "x-intellij-html-description": "enables or disables the load balancing capability"
+        },
+        "gatewayApi": {
+          "$ref": "#/definitions/GatewayAPI",
+          "description": "holds the Gateway API config for the load balancing capability",
+          "x-intellij-html-description": "holds the Gateway API config for the load balancing capability"
+        }
+      },
+      "preferredOrder": [
+        "enabled",
+        "gatewayApi"
+      ],
+      "additionalProperties": false,
+      "description": "holds the config for the load balancing capability",
+      "x-intellij-html-description": "holds the config for the load balancing capability"
+    },
     "FargateProfile": {
       "required": [
         "name"
@@ -1445,6 +1466,36 @@
       "description": "a map of string for passing arbitrary flags to Flux bootstrap",
       "x-intellij-html-description": "a map of string for passing arbitrary flags to Flux bootstrap",
       "default": "{}"
+    },
+    "GatewayAPI": {
+      "properties": {
+        "crds": {
+          "$ref": "#/definitions/GatewayAPICRDs",
+          "description": "holds the config for the Gateway API CRDs",
+          "x-intellij-html-description": "holds the config for the Gateway API CRDs"
+        }
+      },
+      "preferredOrder": [
+        "crds"
+      ],
+      "additionalProperties": false,
+      "description": "holds the Gateway API config for the load balancing capability",
+      "x-intellij-html-description": "holds the Gateway API config for the load balancing capability"
+    },
+    "GatewayAPICRDs": {
+      "properties": {
+        "managed": {
+          "type": "boolean",
+          "description": "lets EKS install and upgrade the Gateway API CRDs",
+          "x-intellij-html-description": "lets EKS install and upgrade the Gateway API CRDs"
+        }
+      },
+      "preferredOrder": [
+        "managed"
+      ],
+      "additionalProperties": false,
+      "description": "holds the config for the Gateway API CRDs",
+      "x-intellij-html-description": "holds the config for the Gateway API CRDs"
     },
     "GitOps": {
       "properties": {
@@ -1715,6 +1766,11 @@
     },
     "KubernetesNetworkConfig": {
       "properties": {
+        "elasticLoadBalancing": {
+          "$ref": "#/definitions/ElasticLoadBalancing",
+          "description": "holds the config for the load balancing capability",
+          "x-intellij-html-description": "holds the config for the load balancing capability"
+        },
         "ipFamily": {
           "type": "string",
           "description": "Valid variants are: `\"IPv4\"` defines an IP family of v4 to be used when creating a new VPC and cluster., `\"IPv6\"` defines an IP family of v6 to be used when creating a new VPC and cluster..",
@@ -1738,7 +1794,8 @@
       "preferredOrder": [
         "ipFamily",
         "serviceIPv4CIDR",
-        "serviceIPv6CIDR"
+        "serviceIPv6CIDR",
+        "elasticLoadBalancing"
       ],
       "additionalProperties": false,
       "description": "contains cluster networking options",
@@ -1786,11 +1843,12 @@
         },
         "amiFamily": {
           "type": "string",
-          "description": "Valid variants are: `\"AmazonLinux2023\"` (default), `\"AmazonLinux2\"`, `\"UbuntuPro2604\"`, `\"Ubuntu2604\"`, `\"UbuntuPro2404\"`, `\"Ubuntu2404\"`, `\"UbuntuPro2204\"`, `\"Ubuntu2204\"`, `\"UbuntuPro2004\"`, `\"Ubuntu2004\"`, `\"Bottlerocket\"`, `\"BottlerocketFips\"`, `\"WindowsServer2019CoreContainer\"`, `\"WindowsServer2019FullContainer\"`, `\"WindowsServer2022CoreContainer\"`, `\"WindowsServer2022FullContainer\"`, `\"WindowsServer2025CoreContainer\"`, `\"WindowsServer2025FullContainer\"`.",
-          "x-intellij-html-description": "Valid variants are: <code>&quot;AmazonLinux2023&quot;</code> (default), <code>&quot;AmazonLinux2&quot;</code>, <code>&quot;UbuntuPro2604&quot;</code>, <code>&quot;Ubuntu2604&quot;</code>, <code>&quot;UbuntuPro2404&quot;</code>, <code>&quot;Ubuntu2404&quot;</code>, <code>&quot;UbuntuPro2204&quot;</code>, <code>&quot;Ubuntu2204&quot;</code>, <code>&quot;UbuntuPro2004&quot;</code>, <code>&quot;Ubuntu2004&quot;</code>, <code>&quot;Bottlerocket&quot;</code>, <code>&quot;BottlerocketFips&quot;</code>, <code>&quot;WindowsServer2019CoreContainer&quot;</code>, <code>&quot;WindowsServer2019FullContainer&quot;</code>, <code>&quot;WindowsServer2022CoreContainer&quot;</code>, <code>&quot;WindowsServer2022FullContainer&quot;</code>, <code>&quot;WindowsServer2025CoreContainer&quot;</code>, <code>&quot;WindowsServer2025FullContainer&quot;</code>.",
+          "description": "Valid variants are: `\"AmazonLinux2023\"` (default), `\"AmazonLinux2027\"`, `\"AmazonLinux2\"`, `\"UbuntuPro2604\"`, `\"Ubuntu2604\"`, `\"UbuntuPro2404\"`, `\"Ubuntu2404\"`, `\"UbuntuPro2204\"`, `\"Ubuntu2204\"`, `\"UbuntuPro2004\"`, `\"Ubuntu2004\"`, `\"Bottlerocket\"`, `\"BottlerocketFips\"`, `\"WindowsServer2019CoreContainer\"`, `\"WindowsServer2019FullContainer\"`, `\"WindowsServer2022CoreContainer\"`, `\"WindowsServer2022FullContainer\"`, `\"WindowsServer2025CoreContainer\"`, `\"WindowsServer2025FullContainer\"`.",
+          "x-intellij-html-description": "Valid variants are: <code>&quot;AmazonLinux2023&quot;</code> (default), <code>&quot;AmazonLinux2027&quot;</code>, <code>&quot;AmazonLinux2&quot;</code>, <code>&quot;UbuntuPro2604&quot;</code>, <code>&quot;Ubuntu2604&quot;</code>, <code>&quot;UbuntuPro2404&quot;</code>, <code>&quot;Ubuntu2404&quot;</code>, <code>&quot;UbuntuPro2204&quot;</code>, <code>&quot;Ubuntu2204&quot;</code>, <code>&quot;UbuntuPro2004&quot;</code>, <code>&quot;Ubuntu2004&quot;</code>, <code>&quot;Bottlerocket&quot;</code>, <code>&quot;BottlerocketFips&quot;</code>, <code>&quot;WindowsServer2019CoreContainer&quot;</code>, <code>&quot;WindowsServer2019FullContainer&quot;</code>, <code>&quot;WindowsServer2022CoreContainer&quot;</code>, <code>&quot;WindowsServer2022FullContainer&quot;</code>, <code>&quot;WindowsServer2025CoreContainer&quot;</code>, <code>&quot;WindowsServer2025FullContainer&quot;</code>.",
           "default": "AmazonLinux2023",
           "enum": [
             "AmazonLinux2023",
+            "AmazonLinux2027",
             "AmazonLinux2",
             "UbuntuPro2604",
             "Ubuntu2604",
@@ -2147,11 +2205,12 @@
         },
         "amiFamily": {
           "type": "string",
-          "description": "Valid variants are: `\"AmazonLinux2023\"` (default), `\"AmazonLinux2\"`, `\"UbuntuPro2604\"`, `\"Ubuntu2604\"`, `\"UbuntuPro2404\"`, `\"Ubuntu2404\"`, `\"UbuntuPro2204\"`, `\"Ubuntu2204\"`, `\"UbuntuPro2004\"`, `\"Ubuntu2004\"`, `\"Bottlerocket\"`, `\"BottlerocketFips\"`, `\"WindowsServer2019CoreContainer\"`, `\"WindowsServer2019FullContainer\"`, `\"WindowsServer2022CoreContainer\"`, `\"WindowsServer2022FullContainer\"`, `\"WindowsServer2025CoreContainer\"`, `\"WindowsServer2025FullContainer\"`.",
-          "x-intellij-html-description": "Valid variants are: <code>&quot;AmazonLinux2023&quot;</code> (default), <code>&quot;AmazonLinux2&quot;</code>, <code>&quot;UbuntuPro2604&quot;</code>, <code>&quot;Ubuntu2604&quot;</code>, <code>&quot;UbuntuPro2404&quot;</code>, <code>&quot;Ubuntu2404&quot;</code>, <code>&quot;UbuntuPro2204&quot;</code>, <code>&quot;Ubuntu2204&quot;</code>, <code>&quot;UbuntuPro2004&quot;</code>, <code>&quot;Ubuntu2004&quot;</code>, <code>&quot;Bottlerocket&quot;</code>, <code>&quot;BottlerocketFips&quot;</code>, <code>&quot;WindowsServer2019CoreContainer&quot;</code>, <code>&quot;WindowsServer2019FullContainer&quot;</code>, <code>&quot;WindowsServer2022CoreContainer&quot;</code>, <code>&quot;WindowsServer2022FullContainer&quot;</code>, <code>&quot;WindowsServer2025CoreContainer&quot;</code>, <code>&quot;WindowsServer2025FullContainer&quot;</code>.",
+          "description": "Valid variants are: `\"AmazonLinux2023\"` (default), `\"AmazonLinux2027\"`, `\"AmazonLinux2\"`, `\"UbuntuPro2604\"`, `\"Ubuntu2604\"`, `\"UbuntuPro2404\"`, `\"Ubuntu2404\"`, `\"UbuntuPro2204\"`, `\"Ubuntu2204\"`, `\"UbuntuPro2004\"`, `\"Ubuntu2004\"`, `\"Bottlerocket\"`, `\"BottlerocketFips\"`, `\"WindowsServer2019CoreContainer\"`, `\"WindowsServer2019FullContainer\"`, `\"WindowsServer2022CoreContainer\"`, `\"WindowsServer2022FullContainer\"`, `\"WindowsServer2025CoreContainer\"`, `\"WindowsServer2025FullContainer\"`.",
+          "x-intellij-html-description": "Valid variants are: <code>&quot;AmazonLinux2023&quot;</code> (default), <code>&quot;AmazonLinux2027&quot;</code>, <code>&quot;AmazonLinux2&quot;</code>, <code>&quot;UbuntuPro2604&quot;</code>, <code>&quot;Ubuntu2604&quot;</code>, <code>&quot;UbuntuPro2404&quot;</code>, <code>&quot;Ubuntu2404&quot;</code>, <code>&quot;UbuntuPro2204&quot;</code>, <code>&quot;Ubuntu2204&quot;</code>, <code>&quot;UbuntuPro2004&quot;</code>, <code>&quot;Ubuntu2004&quot;</code>, <code>&quot;Bottlerocket&quot;</code>, <code>&quot;BottlerocketFips&quot;</code>, <code>&quot;WindowsServer2019CoreContainer&quot;</code>, <code>&quot;WindowsServer2019FullContainer&quot;</code>, <code>&quot;WindowsServer2022CoreContainer&quot;</code>, <code>&quot;WindowsServer2022FullContainer&quot;</code>, <code>&quot;WindowsServer2025CoreContainer&quot;</code>, <code>&quot;WindowsServer2025FullContainer&quot;</code>.",
           "default": "AmazonLinux2023",
           "enum": [
             "AmazonLinux2023",
+            "AmazonLinux2027",
             "AmazonLinux2",
             "UbuntuPro2604",
             "Ubuntu2604",
@@ -3098,6 +3157,11 @@
         },
         "wellKnownPolicies": {
           "$ref": "#/definitions/WellKnownPolicies"
+        },
+        "workloadIdentityConfig": {
+          "$ref": "#/definitions/PodIdentityWorkloadIdentityConfig",
+          "description": "configures IAM Workload Identity for this pod identity association. The workload identity provider and template must be created separately; eksctl does not create them.",
+          "x-intellij-html-description": "configures IAM Workload Identity for this pod identity association. The workload identity provider and template must be created separately; eksctl does not create them."
         }
       },
       "preferredOrder": [
@@ -3114,9 +3178,37 @@
         "tags",
         "targetRoleARN",
         "disableSessionTags",
-        "policy"
+        "policy",
+        "workloadIdentityConfig"
       ],
       "additionalProperties": false
+    },
+    "PodIdentityWorkloadIdentityConfig": {
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "specifies whether workload identity is enabled for the association. Required when creating an association. On update, omit it to keep the current value.",
+          "x-intellij-html-description": "specifies whether workload identity is enabled for the association. Required when creating an association. On update, omit it to keep the current value."
+        },
+        "providerARN": {
+          "type": "string",
+          "description": "ARN of the IAM Workload Identity provider. TemplateARN and ProviderARN must be specified together.",
+          "x-intellij-html-description": "ARN of the IAM Workload Identity provider. TemplateARN and ProviderARN must be specified together."
+        },
+        "templateARN": {
+          "type": "string",
+          "description": "ARN of the IAM workload identity template. The template must be in the same account as the cluster. TemplateARN and ProviderARN must be specified together.",
+          "x-intellij-html-description": "ARN of the IAM workload identity template. The template must be in the same account as the cluster. TemplateARN and ProviderARN must be specified together."
+        }
+      },
+      "preferredOrder": [
+        "enabled",
+        "templateARN",
+        "providerARN"
+      ],
+      "additionalProperties": false,
+      "description": "holds the IAM Workload Identity configuration for a pod identity association.",
+      "x-intellij-html-description": "holds the IAM Workload Identity configuration for a pod identity association."
     },
     "PrivateCluster": {
       "properties": {

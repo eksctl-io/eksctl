@@ -66,6 +66,7 @@ func doCreatePodIdentityAssociation(cmd *cmdutils.Cmd) error {
 		suggestion := fmt.Sprintf("please enable it using `eksctl create addon --cluster=%s --name=%s`", cmd.ClusterConfig.Metadata.Name, api.PodIdentityAgentAddon)
 		return api.ErrPodIdentityAgentNotInstalled(suggestion)
 	}
+	podidentityassociation.WarnIfAgentDoesNotSupportWorkloadIdentity(ctx, ctl.AWSProvider.EKS(), cfg.Metadata.Name, cfg.IAM.PodIdentityAssociations)
 
 	return podidentityassociation.NewCreator(cmd.ClusterConfig.Metadata.Name, ctl.NewStackManager(cfg), ctl.AWSProvider.EKS(), clientSet).
 		CreatePodIdentityAssociations(ctx, cmd.ClusterConfig.IAM.PodIdentityAssociations)
@@ -100,6 +101,10 @@ func configureCreatePodIdentityAssociationCmd(cmd *cmdutils.Cmd, pia *api.PodIde
 
 		fs.BoolVar(&pia.CreateServiceAccount, "create-service-account", false, "instructs eksctl to create the K8s service account")
 
+		cmdutils.AddWorkloadIdentityFlags(cmd, fs, false, func(c *api.PodIdentityWorkloadIdentityConfig) {
+			pia.WorkloadIdentityConfig = c
+		})
+
 		fs.StringSliceVar(&pia.PermissionPolicyARNs, "permission-policy-arns", []string{}, "List of ARNs of the IAM permission policies to attach")
 
 		fs.VarP(&pia.WellKnownPolicies, "well-known-policies", "", "Used to attach common IAM policies")
@@ -113,4 +118,5 @@ func configureCreatePodIdentityAssociationCmd(cmd *cmdutils.Cmd, pia *api.PodIde
 		cmdutils.AddConfigFileFlag(fs, &cmd.ClusterConfigFile)
 		cmdutils.AddTimeoutFlag(fs, &cmd.ProviderConfig.WaitTimeout)
 	})
+	cmdutils.AddCloudFormationDisableTerminationProtectionFlag(cmd, &cmd.ProviderConfig)
 }

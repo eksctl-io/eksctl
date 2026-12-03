@@ -3,10 +3,21 @@ package cmdutils
 import (
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	api "github.com/weaveworks/eksctl/pkg/apis/eksctl.io/v1alpha5"
+)
+
+const (
+	workloadIdentityTemplateARNFlag = "workload-identity-template-arn"
+	workloadIdentityProviderARNFlag = "workload-identity-provider-arn"
+	enableWorkloadIdentityFlag      = "enable-workload-identity"
+	disableWorkloadIdentityFlag     = "disable-workload-identity"
 )
 
 var (
@@ -23,6 +34,8 @@ var (
 		"target-role-arn",
 		"disable-session-tags",
 		"policy",
+		workloadIdentityTemplateARNFlag,
+		workloadIdentityProviderARNFlag,
 	}
 )
 
@@ -56,6 +69,9 @@ func NewCreatePodIdentityAssociationLoader(cmd *Cmd, podIdentityAssociation *api
 			if podIdentityAssociation.WellKnownPolicies.HasPolicy() {
 				return fmt.Errorf("--well-known-policies cannot be specified when --role-arn is set")
 			}
+		}
+		if err := validateWorkloadIdentityFlags(*podIdentityAssociation, true); err != nil {
+			return err
 		}
 
 		l.ClusterConfig.IAM.PodIdentityAssociations = []api.PodIdentityAssociation{*podIdentityAssociation}
@@ -118,6 +134,24 @@ func validatePodIdentityAssociationsForConfig(clusterConfig *api.ClusterConfig, 
 	return validatePodIdentityAssociations(clusterConfig.IAM.PodIdentityAssociations, isCreate)
 }
 
+// workloadIdentityFlagNames rewrites the config file field names in the errors of api.ValidatePodIdentityWorkloadIdentityConfig
+// into the names of the flags that set them. The validator is called with an empty path, so the field names start with a dot.
+var workloadIdentityFlagNames = strings.NewReplacer(
+	".workloadIdentityConfig.templateARN", "--"+workloadIdentityTemplateARNFlag,
+	".workloadIdentityConfig.providerARN", "--"+workloadIdentityProviderARNFlag,
+	".workloadIdentityConfig.enabled is true", "workload identity is enabled",
+	"targetRoleARN", "--target-role-arn",
+)
+
+// validateWorkloadIdentityFlags validates the workload identity flags of `eksctl create/update podidentityassociation`
+// with the same rules as the config file.
+func validateWorkloadIdentityFlags(pia api.PodIdentityAssociation, isCreate bool) error {
+	if err := api.ValidatePodIdentityWorkloadIdentityConfig(pia, "", isCreate); err != nil {
+		return errors.New(workloadIdentityFlagNames.Replace(err.Error()))
+	}
+	return nil
+}
+
 func validatePodIdentityAssociations(podIdentityAssociations []api.PodIdentityAssociation, isCreate bool) error {
 	for i, pia := range podIdentityAssociations {
 		path := fmt.Sprintf("iam.podIdentityAssociations[%d]", i)
@@ -126,6 +160,9 @@ func validatePodIdentityAssociations(podIdentityAssociations []api.PodIdentityAs
 		}
 		if pia.ServiceAccountName == "" {
 			return fmt.Errorf("%s.serviceAccountName must be set", path)
+		}
+		if err := api.ValidatePodIdentityWorkloadIdentityConfig(pia, path, isCreate); err != nil {
+			return err
 		}
 
 		if !isCreate {
@@ -184,12 +221,15 @@ type UpdatePodIdentityAssociationOptions struct {
 	DisableSessionTags *bool
 	// Policy is the optional policy that applies additional restrictions to this pod identity association beyond the IAM policies attached to the IAM role.
 	Policy *string
+	// WorkloadIdentityConfig is the IAM Workload Identity configuration to apply.
+	WorkloadIdentityConfig *api.PodIdentityWorkloadIdentityConfig
 }
 
 // NewUpdatePodIdentityAssociationLoader will load config or use flags for `eksctl update podidentityassociation`.
 func NewUpdatePodIdentityAssociationLoader(cmd *Cmd, options UpdatePodIdentityAssociationOptions) ClusterConfigLoader {
 	l := newCommonClusterConfigLoader(cmd)
-	l.flagsIncompatibleWithConfigFile.Insert("namespace", "service-account-name", "role-arn", "target-role-arn", "disable-session-tags", "policy")
+	l.flagsIncompatibleWithConfigFile.Insert("namespace", "service-account-name", "role-arn", "target-role-arn", "disable-session-tags", "policy",
+		workloadIdentityTemplateARNFlag, workloadIdentityProviderARNFlag, enableWorkloadIdentityFlag, disableWorkloadIdentityFlag)
 
 	l.validateWithoutConfigFile = func() error {
 		if err := validatePodIdentityAssociation(l, options.PodIdentityAssociationOptions); err != nil {
@@ -198,11 +238,59 @@ func NewUpdatePodIdentityAssociationLoader(cmd *Cmd, options UpdatePodIdentityAs
 		if options.RoleARN == "" {
 			return errors.New("--role-arn is required")
 		}
-		return nil
+		if flags := l.CobraCommand.Flags(); flags.Changed(enableWorkloadIdentityFlag) && flags.Changed(disableWorkloadIdentityFlag) {
+			return fmt.Errorf("--%s and --%s cannot be used together", enableWorkloadIdentityFlag, disableWorkloadIdentityFlag)
+		}
+		return validateWorkloadIdentityFlags(api.PodIdentityAssociation{
+			TargetRoleARN:          options.TargetRoleARN,
+			WorkloadIdentityConfig: options.WorkloadIdentityConfig,
+		}, false)
 	}
 
 	l.validateWithConfigFile = func() error {
 		return validatePodIdentityAssociationsForConfig(l.ClusterConfig, false)
 	}
 	return l
+}
+
+// AddWorkloadIdentityFlags adds the IAM Workload Identity flags for `eksctl create/update podidentityassociation`.
+// The resulting config, or nil if no workload identity flag was set, is passed to setConfig before the command runs.
+// For create, specifying the ARNs enables workload identity; update additionally supports
+// --enable-workload-identity and --disable-workload-identity, whose values are honoured, so
+// --enable-workload-identity=false disables workload identity and --disable-workload-identity=false enables it.
+func AddWorkloadIdentityFlags(cmd *Cmd, fs *pflag.FlagSet, isUpdate bool, setConfig func(*api.PodIdentityWorkloadIdentityConfig)) {
+	var templateARN, providerARN string
+	var enable, disable bool
+	fs.StringVar(&templateARN, workloadIdentityTemplateARNFlag, "", "ARN of the IAM workload identity template (must be specified with --"+workloadIdentityProviderARNFlag+")")
+	fs.StringVar(&providerARN, workloadIdentityProviderARNFlag, "", "ARN of the IAM Workload Identity provider (must be specified with --"+workloadIdentityTemplateARNFlag+")")
+	if isUpdate {
+		fs.BoolVar(&enable, enableWorkloadIdentityFlag, false, "Enable IAM Workload Identity for the pod identity association")
+		fs.BoolVar(&disable, disableWorkloadIdentityFlag, false, "Disable IAM Workload Identity for the pod identity association; the template and provider ARNs are retained")
+	}
+
+	AddPreRun(cmd.CobraCommand, func(*cobra.Command, []string) {
+		var config api.PodIdentityWorkloadIdentityConfig
+		isSet := false
+		if fs.Changed(workloadIdentityTemplateARNFlag) {
+			config.TemplateARN = &templateARN
+			isSet = true
+		}
+		if fs.Changed(workloadIdentityProviderARNFlag) {
+			config.ProviderARN = &providerARN
+			isSet = true
+		}
+		switch {
+		case !isUpdate && isSet:
+			config.Enabled = aws.Bool(true)
+		case isUpdate && fs.Changed(enableWorkloadIdentityFlag):
+			config.Enabled = aws.Bool(enable)
+			isSet = true
+		case isUpdate && fs.Changed(disableWorkloadIdentityFlag):
+			config.Enabled = aws.Bool(!disable)
+			isSet = true
+		}
+		if isSet {
+			setConfig(&config)
+		}
+	})
 }

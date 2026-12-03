@@ -881,6 +881,7 @@ var _ = Describe("ClusterConfig validation", func() {
 
 	DescribeTable("AWS Local Zones", func(e localZonesEntry) {
 		clusterConfig := api.NewClusterConfig()
+		clusterConfig.Metadata.Version = api.Version1_34
 		e.updateClusterConfig(clusterConfig)
 		clusterConfig.LocalZones = []string{"us-west-2-lax-1a", "us-west-2-lax-1b"}
 
@@ -1013,6 +1014,7 @@ var _ = Describe("ClusterConfig validation", func() {
 	}
 	DescribeTable("RemoteNetworkConfig", func(e remoteNetworkConfigEntry) {
 		cfg := api.NewClusterConfig()
+		cfg.Metadata.Version = api.Version1_34
 		api.SetClusterConfigDefaults(cfg)
 		api.SetClusterEndpointAccessDefaults(cfg.VPC)
 		gatewayID := api.VPCGateway("tgw-1234")
@@ -1131,6 +1133,7 @@ var _ = Describe("ClusterConfig validation", func() {
 
 		BeforeEach(func() {
 			cfg = api.NewClusterConfig()
+			cfg.Metadata.Version = api.Version1_34
 			vpc = api.NewClusterVPC(false)
 			cfg.VPC = vpc
 		})
@@ -3047,6 +3050,17 @@ var _ = Describe("ClusterConfig validation", func() {
 				},
 			},
 		}, fmt.Sprintf("tags is not supported for addon.podIdentityAssociations (addon: %s)", api.VPCCNIAddon)),
+		Entry("workloadIdentityConfig specified", []*api.Addon{
+			{
+				Name: api.VPCCNIAddon,
+				PodIdentityAssociations: &[]api.PodIdentityAssociation{
+					{
+						ServiceAccountName:     "aws-node",
+						WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{Enabled: aws.Bool(true)},
+					},
+				},
+			},
+		}, fmt.Sprintf("workloadIdentityConfig is not supported for addon.podIdentityAssociations (addon: %s)", api.VPCCNIAddon)),
 		Entry("pod identity associations specified with useDefaultPodIdentityAssociations", []*api.Addon{
 			{
 				Name:                              api.VPCCNIAddon,

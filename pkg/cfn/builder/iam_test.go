@@ -486,6 +486,33 @@ var _ = Describe("template builder for IAM", func() {
 			Expect(t).NotTo(HaveResource("Policy1", "AWS::IAM::Policy"))
 			Expect(t).To(HaveResourceWithPropertyValue("PodIdentityPolicy", "PolicyName", `{ "Fn::Sub": "${AWS::StackName}-PodIdentityPolicy" }`))
 		})
+
+		It("does not add workload identity permissions to the pod identity role trust policy", func() {
+			spec := &api.PodIdentityAssociation{
+				Namespace:            "default",
+				ServiceAccountName:   "default",
+				PermissionPolicyARNs: []string{"arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"},
+				WorkloadIdentityConfig: &api.PodIdentityWorkloadIdentityConfig{
+					Enabled: api.Enabled(),
+				},
+			}
+			rs := builder.NewIAMRoleResourceSetForPodIdentity(spec)
+			templateBody := []byte{}
+			Expect(rs).To(RenderWithoutErrors(&templateBody))
+			t := cft.NewTemplate()
+			Expect(t).To(LoadBytesWithoutErrors(templateBody))
+
+			Expect(t).To(HaveResourceWithPropertyValue(outputs.IAMServiceAccountRoleName, "AssumeRolePolicyDocument", `{
+				"Version": "2012-10-17",
+				"Statement": [
+					{
+						"Effect": "Allow",
+						"Action": ["sts:AssumeRole", "sts:TagSession"],
+						"Principal": {"Service": "pods.eks.amazonaws.com"}
+					}
+				]
+			}`))
+		})
 	})
 })
 

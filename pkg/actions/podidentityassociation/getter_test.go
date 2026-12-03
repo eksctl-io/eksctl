@@ -224,6 +224,87 @@ var _ = Describe("Get", func() {
 			},
 		}),
 
+		Entry("returns the workload identity configuration of an association", getPodIdentityAssociationEntry{
+			namespace:          namespace1,
+			serviceAccountName: serviceAccountName1,
+			mockEKS: func(provider *mockprovider.MockProvider) {
+				mockProvider.MockEKS().
+					On("ListPodIdentityAssociations", mock.Anything, mock.Anything).
+					Return(&awseks.ListPodIdentityAssociationsOutput{
+						Associations: []ekstypes.PodIdentityAssociationSummary{
+							{AssociationId: aws.String(associationID1)},
+						},
+					}, nil).
+					Once()
+				mockProvider.MockEKS().
+					On("DescribePodIdentityAssociation", mock.Anything, mock.Anything).
+					Return(&awseks.DescribePodIdentityAssociationOutput{
+						Association: &ekstypes.PodIdentityAssociation{
+							AssociationArn: aws.String(associationARN1),
+							Namespace:      aws.String(namespace1),
+							ServiceAccount: aws.String(serviceAccountName1),
+							RoleArn:        aws.String(roleARN),
+							WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigResponse{
+								Enabled:     aws.Bool(false),
+								TemplateArn: aws.String("arn:aws:iam::111122223333:workload-identity-template/t"),
+								ProviderArn: aws.String("arn:aws:iam::111122223333:workload-identity-provider/p"),
+							},
+						},
+					}, nil).
+					Once()
+			},
+			expectedAssociations: []podidentityassociation.Summary{
+				{
+					AssociationARN:     associationARN1,
+					Namespace:          namespace1,
+					ServiceAccountName: serviceAccountName1,
+					RoleARN:            roleARN,
+					WorkloadIdentityConfig: &podidentityassociation.WorkloadIdentityConfigSummary{
+						Enabled:     false,
+						TemplateARN: "arn:aws:iam::111122223333:workload-identity-template/t",
+						ProviderARN: "arn:aws:iam::111122223333:workload-identity-provider/p",
+					},
+				},
+			},
+		}),
+
+		Entry("treats a disabled workload identity configuration without ARNs as not configured", getPodIdentityAssociationEntry{
+			namespace:          namespace1,
+			serviceAccountName: serviceAccountName1,
+			mockEKS: func(provider *mockprovider.MockProvider) {
+				mockProvider.MockEKS().
+					On("ListPodIdentityAssociations", mock.Anything, mock.Anything).
+					Return(&awseks.ListPodIdentityAssociationsOutput{
+						Associations: []ekstypes.PodIdentityAssociationSummary{
+							{AssociationId: aws.String(associationID1)},
+						},
+					}, nil).
+					Once()
+				mockProvider.MockEKS().
+					On("DescribePodIdentityAssociation", mock.Anything, mock.Anything).
+					Return(&awseks.DescribePodIdentityAssociationOutput{
+						Association: &ekstypes.PodIdentityAssociation{
+							AssociationArn: aws.String(associationARN1),
+							Namespace:      aws.String(namespace1),
+							ServiceAccount: aws.String(serviceAccountName1),
+							RoleArn:        aws.String(roleARN),
+							WorkloadIdentityConfig: &ekstypes.WorkloadIdentityConfigResponse{
+								Enabled: aws.Bool(false),
+							},
+						},
+					}, nil).
+					Once()
+			},
+			expectedAssociations: []podidentityassociation.Summary{
+				{
+					AssociationARN:     associationARN1,
+					Namespace:          namespace1,
+					ServiceAccountName: serviceAccountName1,
+					RoleARN:            roleARN,
+				},
+			},
+		}),
+
 		Entry("returns no association", getPodIdentityAssociationEntry{
 			namespace:          namespace2,
 			serviceAccountName: serviceAccountName1,

@@ -82,7 +82,7 @@ func MakeAssumeRoleWithWebIdentityPolicyDocument(providerARN string, condition M
 	})
 }
 
-// MakeAssumeRolePolicyDocumentForPodIdentity constructs a trust policy for roles used in pods identity associations
+// MakeAssumeRolePolicyDocumentForPodIdentity constructs a trust policy for roles used in pod identity associations.
 func MakeAssumeRolePolicyDocumentForPodIdentity() MapOfInterfaces {
 	return MakePolicyDocument(MapOfInterfaces{
 		"Effect": "Allow",

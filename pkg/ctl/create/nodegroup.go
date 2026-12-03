@@ -138,6 +138,7 @@ func createNodeGroupCmdWithRunFunc(cmd *cmdutils.Cmd, runFunc runFn) {
 	cmdutils.AddInstanceSelectorOptions(cmd.FlagSetGroup, ng)
 
 	cmdutils.AddCommonFlagsForAWS(cmd, &cmd.ProviderConfig, true)
+	cmdutils.AddCloudFormationDisableTerminationProtectionFlag(cmd, &cmd.ProviderConfig)
 }
 
 func checkNodeGroupVersion(cvm eks.ClusterVersionsManagerInterface, controlPlaneVersion string, meta *api.ClusterMeta) error {
@@ -148,6 +149,9 @@ func checkNodeGroupVersion(cvm eks.ClusterVersionsManagerInterface, controlPlane
 		meta.Version = "auto"
 	case "default":
 		meta.Version = cvm.DefaultVersion()
+		if meta.Version == "" {
+			return fmt.Errorf("EKS did not report a default Kubernetes version; set --version or metadata.version")
+		}
 		logger.Info("will use default version (%s) for new nodegroup(s)", meta.Version)
 	case "latest":
 		meta.Version = cvm.LatestVersion()
