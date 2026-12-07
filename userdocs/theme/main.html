@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block announce %}
+  <!-- Add announcement here, including arbitrary HTML -->
+  <p style="text-align: center;">
+    The <code>eksctl</code> documentation will be moving from eksctl.io to the 
+    <a class="announce" href="https://docs.aws.amazon.com/eks/latest/eksctl/what-is-eksctl.html">official AWS eksctl documentation site</a>.
+  </p>
+{% endblock %}
+
+
+{% block scripts %}
+  <!-- Add scripts that need to run before here -->
+  {{ super() }}
+
+{% endblock %}

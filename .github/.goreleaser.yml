@@ -1,0 +1,69 @@
+version: 2
+release:
+  name_template: "{{ .ProjectName }} {{ .Env.RELEASE_DESCRIPTION }}"
+  prerelease: auto # this should detect a release candidate and mark it as pre-release in GitHub
+
+builds:
+  - id: default
+    main: ./cmd/eksctl
+    binary: eksctl
+    flags:
+      - -tags
+      - netgo release
+      - -trimpath
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      # gitTag set from a generated file (see ./tag_release.sh)
+      - -s -w -X github.com/weaveworks/eksctl/pkg/version.buildDate={{.Date}} -X github.com/weaveworks/eksctl/pkg/version.gitCommit={{.ShortCommit}} -X github.com/weaveworks/eksctl/pkg/version.PreReleaseID={{.Env.PRE_RELEASE_ID}}
+    goos:
+      - windows
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    ids:
+      - default
+    name_template: "eksctl_{{ title .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}"
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - none*
+
+checksum:
+  name_template: "eksctl_checksums.txt"
+
+sboms:
+  - id: archive
+    artifacts: archive
+    # Defaults to `syft`, producing `<archive>.sbom.json` in CycloneDX JSON.
+
+signs:
+  # Keyless (Sigstore/Fulcio) signature over the checksum file, which in turn
+  # covers every archive in the release. Requires `id-token: write` on the
+  # calling job so cosign can exchange the Actions OIDC token for a
+  # short-lived certificate -- there is no long-lived signing key to hold.
+  #
+  # cosign v3 writes a single Sigstore bundle -- certificate, signature and
+  # Rekor inclusion proof in one file -- selected by `--bundle`. The older
+  # `--output-certificate`/`--output-signature` pair is deprecated and is
+  # ignored under v3's default `--new-bundle-format`, so passing only those
+  # left the bundle path empty and failed the signing step outright.
+  - id: cosign-checksum
+    cmd: cosign
+    artifacts: checksum
+    output: true
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"

@@ -1,0 +1,180 @@
+package nodebootstrap
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+
+	"sigs.k8s.io/yaml"
+
+	nodeadmapi "github.com/awslabs/amazon-eks-ami/nodeadm/api"
+	nodeadm "github.com/awslabs/amazon-eks-ami/nodeadm/api/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	api "github.com/weaveworks/eksctl/pkg/apis/eksctl.io/v1alpha5"
+	"github.com/weaveworks/eksctl/pkg/nodebootstrap/utils"
+)
+
+// Nodeadm builds nodeadm user data, used by AmazonLinux2023 and AmazonLinux2027.
+type Nodeadm struct {
+	cfg        *api.ClusterConfig
+	nodePool   api.NodePool
+	clusterDNS string
+
+	scripts     []string
+	cloudboot   []string
+	nodeConfigs []*nodeadm.NodeConfig
+
+	UserDataMimeBoundary string
+}
+
+func NewManagedNodeadmBootstrapper(cfg *api.ClusterConfig, mng *api.ManagedNodeGroup, clusterDNS string) *Nodeadm {
+	return newNodeadmBootstrapper(cfg, mng, clusterDNS)
+}
+
+func NewNodeadmBootstrapper(cfg *api.ClusterConfig, ng *api.NodeGroup, clusterDNS string) *Nodeadm {
+	return newNodeadmBootstrapper(cfg, ng, clusterDNS)
+}
+
+func newNodeadmBootstrapper(cfg *api.ClusterConfig, np api.NodePool, clusterDNS string) *Nodeadm {
+	return &Nodeadm{
+		cfg:        cfg,
+		nodePool:   np,
+		clusterDNS: clusterDNS,
+		scripts:    []string{},
+	}
+}
+
+func (m *Nodeadm) UserData() (string, error) {
+	ng := m.nodePool.BaseNodeGroup()
+
+	minimalNodeConfig, err := m.createMinimalNodeConfig()
+	if err != nil {
+		return "", fmt.Errorf("generating minimal node config: %w", err)
+	}
+	if minimalNodeConfig != nil {
+		m.nodeConfigs = append(m.nodeConfigs, minimalNodeConfig)
+	}
+
+	if ng.MaxPodsPerNode > 0 {
+		nodeConfig := &nodeadm.NodeConfig{
+			TypeMeta: metav1.TypeMeta{
+				Kind:       nodeadmapi.KindNodeConfig,
+				APIVersion: nodeadm.GroupVersion.String(),
+			},
+		}
+		kubeletConfig, err := ToKubeletConfig(api.InlineDocument{"maxPods": ng.MaxPodsPerNode})
+		if err != nil {
+			return "", err
+		}
+		nodeConfig.Spec.Kubelet.Config = kubeletConfig
+		m.nodeConfigs = append(m.nodeConfigs, nodeConfig)
+	}
+
+	for _, command := range m.nodePool.BaseNodeGroup().PreBootstrapCommands {
+		m.scripts = append(m.scripts, "#!/bin/bash\n"+command)
+	}
+
+	if ng.OverrideBootstrapCommand != nil {
+		nodeConfig, err := stringToNodeConfig(*ng.OverrideBootstrapCommand)
+		if err != nil {
+			return "", err
+		}
+		m.nodeConfigs = append(m.nodeConfigs, nodeConfig)
+	}
+
+	if len(m.scripts) == 0 && len(m.cloudboot) == 0 && len(m.nodeConfigs) == 0 {
+		return "", nil
+	}
+
+	var buf bytes.Buffer
+	if err := createMimeMessage(&buf, m.scripts, m.cloudboot, m.nodeConfigs, m.UserDataMimeBoundary); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+func (m *Nodeadm) createMinimalNodeConfig() (*nodeadm.NodeConfig, error) {
+	kubeletConfig := api.InlineDocument{}
+	switch nodeGroup := m.nodePool.(type) {
+	case *api.ManagedNodeGroup:
+		if !api.IsAMI(nodeGroup.AMI) {
+			return nil, nil
+		}
+	case *api.NodeGroup:
+		if nodeGroup.KubeletExtraConfig != nil {
+			kubeletConfig = *nodeGroup.KubeletExtraConfig.DeepCopy()
+		}
+	}
+
+	kubeletConfig["clusterDNS"] = []string{m.clusterDNS}
+	ng := m.nodePool.BaseNodeGroup()
+	nodeKubeletConfig, err := ToKubeletConfig(kubeletConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	kubeletOptions := nodeadm.KubeletOptions{
+		Flags:  []string{"--node-labels=" + formatLabels(ng.Labels)},
+		Config: nodeKubeletConfig,
+	}
+	if taints := m.nodePool.NGTaints(); len(taints) > 0 {
+		kubeletOptions.Flags = append(kubeletOptions.Flags, "--register-with-taints="+utils.FormatTaints(taints))
+	}
+
+	clusterStatus := m.cfg.Status
+	var serviceCIDR string
+	if clusterStatus.KubernetesNetworkConfig.ServiceIPv6CIDR != "" {
+		serviceCIDR = clusterStatus.KubernetesNetworkConfig.ServiceIPv6CIDR
+	} else {
+		serviceCIDR = clusterStatus.KubernetesNetworkConfig.ServiceIPv4CIDR
+	}
+
+	clusterDetails := nodeadm.ClusterDetails{
+		Name:                 m.cfg.Metadata.Name,
+		APIServerEndpoint:    clusterStatus.Endpoint,
+		CertificateAuthority: clusterStatus.CertificateAuthorityData,
+		CIDR:                 serviceCIDR,
+	}
+	if m.cfg.IsControlPlaneOnOutposts() {
+		clusterDetails.ID = m.cfg.ID()
+		clusterDetails.EnableOutpost = ptr(true)
+	}
+
+	return &nodeadm.NodeConfig{
+		TypeMeta: metav1.TypeMeta{
+			Kind:       nodeadmapi.KindNodeConfig,
+			APIVersion: nodeadm.GroupVersion.String(),
+		},
+		Spec: nodeadm.NodeConfigSpec{
+			Cluster: clusterDetails,
+			Kubelet: kubeletOptions,
+		},
+	}, nil
+}
+
+// ToKubeletConfig generates a kubelet config that can be used with nodeadm.NodeConfig.
+func ToKubeletConfig(kubeletExtraConfig api.InlineDocument) (map[string]runtime.RawExtension, error) {
+	kubeletConfig := map[string]runtime.RawExtension{}
+	for k, v := range kubeletExtraConfig {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		kubeletConfig[k] = runtime.RawExtension{Raw: raw}
+	}
+	return kubeletConfig, nil
+}
+
+func stringToNodeConfig(overrideBootstrapCommand string) (*nodeadm.NodeConfig, error) {
+	var config nodeadm.NodeConfig
+	err := yaml.Unmarshal([]byte(overrideBootstrapCommand), &config)
+	if err != nil {
+		return nil, fmt.Errorf("unmarshalling \"overrideBootstrapCommand\" into \"nodeadm.NodeConfig\": %w", err)
+	}
+	return &config, nil
+}
+
+func ptr[T any](v T) *T { return &v }

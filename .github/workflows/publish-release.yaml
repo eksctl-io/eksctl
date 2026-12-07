@@ -1,0 +1,84 @@
+name: Publish Release per Type (nested jobs)
+on:
+  workflow_call:
+    inputs:
+      isReleaseCandidate:
+        required: true
+        type: boolean
+      name:
+        required: true
+        type: string
+    secrets:
+      customToken:
+        required: true
+
+jobs:
+  publish-release:
+    name: ${{ inputs.isReleaseCandidate && 'prerelease' || 'release' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free up disk space
+        run: |
+          echo "Available storage:"
+          df -h && echo
+          sudo docker image prune --all --force
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          echo "Available storage:"
+          df -h
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+
+      - name: Set variables
+        id: vars
+        run: |
+          if [ -z "${GITHUB_REF_NAME}" ] || [ "${GITHUB_REF_TYPE}" != "tag" ] ; then
+            echo "Expected a tag push event, skipping release workflow"
+            exit 1
+          fi
+
+          tag=${GITHUB_REF_NAME}
+          echo "GORELEASER_CURRENT_TAG=v${tag}" >> $GITHUB_ENV
+          echo "RELEASE_DESCRIPTION=${tag}" >> $GITHUB_ENV
+
+          RELEASE_NOTES_FILE="docs/release_notes/${tag/-rc.*}.md"
+          echo "RELEASE_NOTES_FILE=${RELEASE_NOTES_FILE}" >> $GITHUB_ENV
+          if [ ! -f "${RELEASE_NOTES_FILE}" ]; then
+              echo "Release notes ${RELEASE_NOTES_FILE} not found. Exiting..."
+              exit 1
+          fi
+
+          # Update eksctl version to release-candidate
+          echo "PRE_RELEASE_ID=${tag#*-}" >> $GITHUB_OUTPUT
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-build
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab #v4.1.4
+
+      - name: Install syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 #v0.24.4
+
+      - name: GoReleaser Release
+        if: ${{ !inputs.isReleaseCandidate }}
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de #v7.3.0
+        with:
+          version: v2.12.5
+          args: release --clean --timeout 60m --skip=validate --config=.github/.goreleaser.yml --release-notes="${{env.RELEASE_NOTES_FILE}}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.customToken }}
+          PRE_RELEASE_ID: 
+
+      - name: GoReleaser Release Candidate
+        if: ${{ inputs.isReleaseCandidate }}
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de #v7.3.0
+        with:
+          version: v2.12.5
+          args: release --clean --timeout 60m --skip=validate --config=.github/.goreleaser.yml --release-notes="${{env.RELEASE_NOTES_FILE}}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.customToken }}
+          PRE_RELEASE_ID: ${{steps.vars.outputs.PRE_RELEASE_ID}}
+
+      - name: get version
+        id: get_version
+        run: echo "version=${GITHUB_REF#refs/*/}" >> $GITHUB_OUTPUT

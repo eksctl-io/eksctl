@@ -1,0 +1,23 @@
+name: Trigger Release Candidate
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  rc:
+    name: Push release candidate tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          token: ${{ secrets.EKSCTLBOT_TOKEN }}
+          fetch-depth: 0
+      - name: Setup build environment
+        uses: ./.github/actions/setup-build
+      - name: Setup identity as eksctl-bot
+        uses: ./.github/actions/setup-identity
+        with:
+          token: "${{ secrets.EKSCTLBOT_TOKEN }}"
+      - name: Push tag and open PR to default branch
+        run: make prepare-release-candidate

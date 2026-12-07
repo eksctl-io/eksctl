@@ -1,0 +1,29 @@
+name: Notify Homebrew Update
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  notify-homebrew:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create update issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: |
+          jq -n \
+            --arg tag "$TAG_NAME" \
+            --arg url "$RELEASE_URL" \
+            '{
+              title: "Update eksctl to \($tag)",
+              body: "New eksctl release \($tag) is available.\n\nRelease URL: \($url)",
+              labels: ["eksctl-update"]
+            }' \
+          | curl -sSf -X POST \
+              -H "Authorization: token $GH_TOKEN" \
+              -H "Accept: application/vnd.github.v3+json" \
+              https://api.github.com/repos/aws/homebrew-tap/issues \
+              -d @-

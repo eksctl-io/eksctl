@@ -1,0 +1,57 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vpc-resource-controller
+  namespace: kube-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vpc-resource-controller
+      tier: backend
+      track: stable
+  template:
+    metadata:
+      labels:
+        app: vpc-resource-controller
+        tier: backend
+        track: stable
+    spec:
+      serviceAccountName: vpc-resource-controller
+      containers:
+      - command:
+        - /vpc-resource-controller
+        args:
+        - -stderrthreshold=info
+        image: '%s.dkr.ecr.%s.%s/eks/windows-vpc-resource-controller:v0.2.7'
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 5
+          httpGet:
+            host: 127.0.0.1
+            path: /healthz
+            port: 61779
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+        name: vpc-resource-controller
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          runAsUser: 1000
+      hostNetwork: true
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/os
+                operator: In
+                values:
+                - linux
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
