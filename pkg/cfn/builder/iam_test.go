@@ -901,7 +901,7 @@ const expectedEFSCSIControllerPolicyDocument = `{
       ],
       "Condition": {
         "StringLike": {
-          "aws:RequestTag/efs.csi.aws.com/cluster": "true"
+          "aws:ResourceTag/efs.csi.aws.com/cluster": "true"
         }
       },
       "Effect": "Allow",
@@ -913,7 +913,7 @@ const expectedEFSCSIControllerPolicyDocument = `{
         "s3files:DeleteAccessPoint"
       ],
       "Condition": {
-        "StringLike": {
+        "StringEquals": {
           "aws:ResourceTag/efs.csi.aws.com/cluster": "true"
         }
       },

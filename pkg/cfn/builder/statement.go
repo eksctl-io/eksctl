@@ -476,7 +476,7 @@ func efsCSIControllerStatements() []cft.MapOfInterfaces {
 			},
 			"Condition": map[string]interface{}{
 				"StringLike": map[string]string{
-					"aws:RequestTag/efs.csi.aws.com/cluster": "true",
+					"aws:ResourceTag/efs.csi.aws.com/cluster": "true",
 				},
 			},
 		},
@@ -488,7 +488,7 @@ func efsCSIControllerStatements() []cft.MapOfInterfaces {
 				"s3files:DeleteAccessPoint",
 			},
 			"Condition": map[string]interface{}{
-				"StringLike": map[string]string{
+				"StringEquals": map[string]string{
 					"aws:ResourceTag/efs.csi.aws.com/cluster": "true",
 				},
 			},
