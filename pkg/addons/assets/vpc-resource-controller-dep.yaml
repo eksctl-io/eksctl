@@ -18,7 +18,7 @@ spec:
         tier: backend
         track: stable
     spec:
-      serviceAccount: vpc-resource-controller
+      serviceAccountName: vpc-resource-controller
       containers:
       - command:
         - /vpc-resource-controller
@@ -46,15 +46,6 @@ spec:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
-            - matchExpressions:
-              - key: beta.kubernetes.io/os
-                operator: In
-                values:
-                - linux
-              - key: beta.kubernetes.io/arch
-                operator: In
-                values:
-                - amd64
             - matchExpressions:
               - key: kubernetes.io/os
                 operator: In
