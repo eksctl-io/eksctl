@@ -23,6 +23,13 @@ var _ = Describe("IAMIdentityMapping", func() {
 		err := m.Validate()
 		Expect(err).To(HaveOccurred())
 	})
+	It("errors when serviceName is configured without namespace", func() {
+		m := v1alpha5.IAMIdentityMapping{
+			ServiceName: "emr-containers",
+		}
+		err := m.Validate()
+		Expect(err).To(MatchError("namespace is required when using serviceName"))
+	})
 	It("errors when ARN is configured with serviceName", func() {
 		m := v1alpha5.IAMIdentityMapping{
 			ServiceName: "emr-containers",
@@ -30,7 +37,7 @@ var _ = Describe("IAMIdentityMapping", func() {
 			ARN:         "a:fake:arn:hasbeenconfigured",
 		}
 		err := m.Validate()
-		Expect(err).To(MatchError("cannot use arn, username, and groups with serviceName"))
+		Expect(err).To(MatchError("cannot use arn, username, or groups with serviceName"))
 	})
 	It("errors when Groups is configured with serviceName", func() {
 		m := v1alpha5.IAMIdentityMapping{
@@ -39,7 +46,7 @@ var _ = Describe("IAMIdentityMapping", func() {
 			Groups:      []string{"group1"},
 		}
 		err := m.Validate()
-		Expect(err).To(MatchError("cannot use arn, username, and groups with serviceName"))
+		Expect(err).To(MatchError("cannot use arn, username, or groups with serviceName"))
 	})
 	It("errors when Username is configured with serviceName", func() {
 		m := v1alpha5.IAMIdentityMapping{
@@ -48,6 +55,6 @@ var _ = Describe("IAMIdentityMapping", func() {
 			Username:    "admin",
 		}
 		err := m.Validate()
-		Expect(err).To(MatchError("cannot use arn, username, and groups with serviceName"))
+		Expect(err).To(MatchError("cannot use arn, username, or groups with serviceName"))
 	})
 })
