@@ -95,3 +95,15 @@ func TestDeepCopy(t *testing.T) {
 		})
 	}
 }
+
+func TestDeepCopyDoesNotShareIPOrMask(t *testing.T) {
+	const cidr = "192.168.0.0/24"
+	original := MustParseCIDR(cidr)
+	cloned := original.DeepCopy()
+	cloned.IP[0] = 10
+	cloned.Mask[3] = 255
+
+	if got := original.String(); got != cidr {
+		t.Fatalf("original CIDR changed to %s after mutating its copy, want %s", got, cidr)
+	}
+}
