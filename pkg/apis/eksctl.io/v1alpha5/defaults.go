@@ -234,7 +234,7 @@ func setVolumeDefaults(ng *NodeGroupBase, controlPlaneOnOutposts bool, template 
 	}
 
 	switch *ng.VolumeType {
-	case NodeVolumeTypeGP3:
+	case NodeVolumeTypeGP3, NodeVolumeTypeGP3A:
 		if ng.VolumeIOPS == nil {
 			ng.VolumeIOPS = aws.Int(DefaultNodeVolumeGP3IOPS)
 		}
@@ -248,6 +248,10 @@ func setVolumeDefaults(ng *NodeGroupBase, controlPlaneOnOutposts bool, template 
 	case NodeVolumeTypeIO2:
 		if ng.VolumeIOPS == nil {
 			ng.VolumeIOPS = aws.Int(DefaultNodeVolumeIO2IOPS)
+		}
+	case NodeVolumeTypeIO2A:
+		if ng.VolumeIOPS == nil {
+			ng.VolumeIOPS = aws.Int(DefaultNodeVolumeIO2AIOPS)
 		}
 	}
 
@@ -265,7 +269,7 @@ func setDefaultsForAdditionalVolumes(ng *NodeGroupBase, controlPlaneOnOutposts b
 		if av.VolumeSize == nil {
 			ng.AdditionalVolumes[i].VolumeSize = &DefaultNodeVolumeSize
 		}
-		if *av.VolumeType == NodeVolumeTypeGP3 {
+		if *av.VolumeType == NodeVolumeTypeGP3 || *av.VolumeType == NodeVolumeTypeGP3A {
 			if av.VolumeIOPS == nil {
 				ng.AdditionalVolumes[i].VolumeIOPS = aws.Int(DefaultNodeVolumeGP3IOPS)
 			}
@@ -278,6 +282,9 @@ func setDefaultsForAdditionalVolumes(ng *NodeGroupBase, controlPlaneOnOutposts b
 		}
 		if *av.VolumeType == NodeVolumeTypeIO2 && av.VolumeIOPS == nil {
 			ng.AdditionalVolumes[i].VolumeIOPS = aws.Int(DefaultNodeVolumeIO2IOPS)
+		}
+		if *av.VolumeType == NodeVolumeTypeIO2A && av.VolumeIOPS == nil {
+			ng.AdditionalVolumes[i].VolumeIOPS = aws.Int(DefaultNodeVolumeIO2AIOPS)
 		}
 	}
 }

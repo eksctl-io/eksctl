@@ -688,6 +688,10 @@ func normalizeNodeGroup(ng *api.NodeGroup, l *commonClusterConfigLoader) error {
 		return fmt.Errorf("%s volume type is not supported via flag --node-volume-type, please use a config file", api.NodeVolumeTypeIO2)
 	}
 
+	if *ng.VolumeType == api.NodeVolumeTypeIO2A {
+		return fmt.Errorf("%s volume type is not supported via flag --node-volume-type, please use a config file", api.NodeVolumeTypeIO2A)
+	}
+
 	normalizeBaseNodeGroup(ng, l.CobraCommand)
 	return nil
 }

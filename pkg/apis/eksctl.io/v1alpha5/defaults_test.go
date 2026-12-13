@@ -175,6 +175,56 @@ var _ = Describe("ClusterConfig validation", func() {
 			Expect(*testNodeGroup.VolumeThroughput).To(Equal(DefaultNodeVolumeThroughput))
 		})
 
+		It("sets up defaults for gp3a", func() {
+			testNodeGroup := NodeGroup{
+				NodeGroupBase: &NodeGroupBase{
+					VolumeType: aws.String(NodeVolumeTypeGP3A),
+				},
+			}
+
+			err := SetNodeGroupDefaults(&testNodeGroup, &ClusterMeta{}, false)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(*testNodeGroup.VolumeIOPS).To(Equal(DefaultNodeVolumeGP3IOPS))
+			Expect(*testNodeGroup.VolumeThroughput).To(Equal(DefaultNodeVolumeThroughput))
+		})
+
+		It("sets up defaults for io2a", func() {
+			testNodeGroup := NodeGroup{
+				NodeGroupBase: &NodeGroupBase{
+					VolumeType: aws.String(NodeVolumeTypeIO2A),
+				},
+			}
+
+			err := SetNodeGroupDefaults(&testNodeGroup, &ClusterMeta{}, false)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(*testNodeGroup.VolumeIOPS).To(Equal(DefaultNodeVolumeIO2AIOPS))
+			Expect(testNodeGroup.VolumeThroughput).To(BeNil())
+		})
+
+		It("sets up defaults for gp3a and io2a additional volumes", func() {
+			testNodeGroup := NodeGroup{
+				NodeGroupBase: &NodeGroupBase{
+					AdditionalVolumes: []*VolumeMapping{
+						{
+							VolumeName: aws.String("gp3a"),
+							VolumeType: aws.String(NodeVolumeTypeGP3A),
+						},
+						{
+							VolumeName: aws.String("io2a"),
+							VolumeType: aws.String(NodeVolumeTypeIO2A),
+						},
+					},
+				},
+			}
+
+			err := SetNodeGroupDefaults(&testNodeGroup, &ClusterMeta{}, false)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(*testNodeGroup.AdditionalVolumes[0].VolumeIOPS).To(Equal(DefaultNodeVolumeGP3IOPS))
+			Expect(*testNodeGroup.AdditionalVolumes[0].VolumeThroughput).To(Equal(DefaultNodeVolumeThroughput))
+			Expect(*testNodeGroup.AdditionalVolumes[1].VolumeIOPS).To(Equal(DefaultNodeVolumeIO2AIOPS))
+			Expect(testNodeGroup.AdditionalVolumes[1].VolumeThroughput).To(BeNil())
+		})
+
 		It("[Outposts] sets up defaults for the main volume", func() {
 			testNodeGroup := NodeGroup{
 				NodeGroupBase: &NodeGroupBase{},
