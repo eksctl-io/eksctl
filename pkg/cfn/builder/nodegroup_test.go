@@ -1344,6 +1344,36 @@ var _ = Describe("Unmanaged NodeGroup Template Builder", func() {
 					})
 				})
 
+				Context("ng.VolumeType is GP3A", func() {
+					BeforeEach(func() {
+						ng.VolumeType = aws.String(api.NodeVolumeTypeGP3A)
+						ng.VolumeIOPS = aws.Int(1000)
+						ng.VolumeThroughput = aws.Int(2000)
+					})
+
+					It("IOPS and Throughput are set on the block device mapping", func() {
+						mapping := ngTemplate.Resources["NodeGroupLaunchTemplate"].Properties.LaunchTemplateData.BlockDeviceMappings[0]
+						Expect(mapping.Ebs["VolumeType"]).To(Equal(api.NodeVolumeTypeGP3A))
+						Expect(mapping.Ebs["Iops"]).To(Equal(float64(1000)))
+						Expect(mapping.Ebs["Throughput"]).To(Equal(float64(2000)))
+					})
+				})
+
+				Context("ng.VolumeType is IO2A", func() {
+					BeforeEach(func() {
+						ng.VolumeType = aws.String(api.NodeVolumeTypeIO2A)
+						ng.VolumeIOPS = aws.Int(500)
+						ng.VolumeThroughput = aws.Int(500)
+					})
+
+					It("IOPS are set on the block device mapping and Throughput is not", func() {
+						mapping := ngTemplate.Resources["NodeGroupLaunchTemplate"].Properties.LaunchTemplateData.BlockDeviceMappings[0]
+						Expect(mapping.Ebs["VolumeType"]).To(Equal(api.NodeVolumeTypeIO2A))
+						Expect(mapping.Ebs["Iops"]).To(Equal(float64(500)))
+						Expect(mapping.Ebs).NotTo(HaveKey("Throughput"))
+					})
+				})
+
 				Context("ng.AdditionalEncryptedVolume is set", func() {
 					BeforeEach(func() {
 						ng.AdditionalEncryptedVolume = "/foo/bar"
