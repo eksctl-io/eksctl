@@ -133,15 +133,14 @@ func (c *KubernetesProvider) ServerVersion(rawClient *kubewrapper.RawClient) (st
 
 // WaitForControlPlane waits till the control plane is ready
 func (c *KubernetesProvider) WaitForControlPlane(meta *api.ClusterMeta, clientSet *kubewrapper.RawClient, waitTimeout time.Duration) error {
-	successCount := 0
+	if _, err := c.ServerVersion(clientSet); err == nil {
+		return nil
+	}
+
 	operation := func() (bool, error) {
 		_, err := c.ServerVersion(clientSet)
 		if err == nil {
-			if successCount >= 5 {
-				return true, nil
-			}
-			successCount++
-			return false, nil
+			return true, nil
 		}
 		logger.Debug("control plane not ready yet – %s", err.Error())
 		return false, nil
