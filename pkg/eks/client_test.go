@@ -1,15 +1,23 @@
 package eks_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/version"
+	fakediscovery "k8s.io/client-go/discovery/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 
 	api "github.com/weaveworks/eksctl/pkg/apis/eksctl.io/v1alpha5"
 	. "github.com/weaveworks/eksctl/pkg/eks"
+	"github.com/weaveworks/eksctl/pkg/kubernetes"
 	"github.com/weaveworks/eksctl/pkg/testutils/mockprovider"
 	"github.com/weaveworks/eksctl/pkg/utils/kubeconfig"
 )
@@ -115,5 +123,43 @@ var _ = Describe("eks auth helpers", func() {
 				})
 			})
 		})
+	})
+})
+
+var _ = Describe("WaitForControlPlane", func() {
+	var (
+		clientSet    *kubefake.Clientset
+		rawClient    *kubernetes.RawClient
+		versionCalls int
+		meta         = &api.ClusterMeta{Name: "test-cluster"}
+	)
+
+	BeforeEach(func() {
+		clientSet = kubefake.NewSimpleClientset()
+		clientSet.Discovery().(*fakediscovery.FakeDiscovery).FakedServerVersion = &version.Info{GitVersion: "v1.34.0"}
+
+		var err error
+		rawClient, err = kubernetes.NewRawClient(clientSet, &rest.Config{})
+		Expect(err).NotTo(HaveOccurred())
+
+		versionCalls = 0
+		clientSet.PrependReactor("get", "version", func(_ k8stesting.Action) (bool, runtime.Object, error) {
+			versionCalls++
+			return false, nil, nil
+		})
+	})
+
+	It("returns as soon as the API server responds", func() {
+		Expect((&KubernetesProvider{}).WaitForControlPlane(meta, rawClient, 5*time.Second)).To(Succeed())
+		Expect(versionCalls).To(Equal(1))
+	})
+
+	It("times out if the API server never responds", func() {
+		clientSet.PrependReactor("get", "version", func(_ k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("connection refused")
+		})
+
+		err := (&KubernetesProvider{}).WaitForControlPlane(meta, rawClient, 100*time.Millisecond)
+		Expect(err).To(MatchError(`timed out waiting for control plane "test-cluster" after 100ms`))
 	})
 })
