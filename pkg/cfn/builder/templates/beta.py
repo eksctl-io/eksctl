@@ -10,6 +10,9 @@ import cfnresponse  # AWS-provided helper for sending responses
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
+# Poll interval while waiting for a delete to finish.
+DELETE_POLL_INTERVAL_SECONDS = 10
+
 
 def init_eks_client():
     """
@@ -184,7 +187,7 @@ def cluster_handler(event, context):
 
         # Handle Delete event
         if event['RequestType'] == 'Delete':
-            delete_cluster(eks_client, cluster_name)
+            delete_cluster(eks_client, cluster_name, context)
             cfnresponse.send(event, context, cfnresponse.SUCCESS, {"Message": "Resource deleted"})
             return {
                 'PhysicalResourceId': event['PhysicalResourceId']
@@ -274,13 +277,78 @@ def wait_for_cluster_creation(eks_client, cluster_name):
         raise Exception(f"EKS cluster {cluster_name} in {status} bad state.")
 
 
-def delete_cluster(eks_client, cluster_name):
+def delete_and_wait(describe, delete, not_found_exception, description, context):
     """
-    Delete an EKS cluster.
+    Delete an EKS resource and wait until it no longer exists.
+
+    describe() returns the resource's status or raises not_found_exception. A missing
+    resource counts as deleted, and a resource that is already DELETING is not deleted
+    again.
+
+    Raises TimeoutError before the Lambda runs out of time, so the handler can still
+    report FAILED. Retrying the stack deletion resumes the wait.
     """
-    logger.info(f"Deleting EKS cluster: {cluster_name}")
-    eks_client.delete_cluster(name=cluster_name)
-    logger.info(f"EKS cluster deleted: {cluster_name}")
+    try:
+        if describe() == 'DELETING':
+            logger.info(f"{description} is already being deleted")
+        else:
+            logger.info(f"Deleting {description}")
+            delete()
+        while True:
+            describe()
+            remaining = context.get_remaining_time_in_millis()
+            if remaining < 3 * DELETE_POLL_INTERVAL_SECONDS * 1000:
+                raise TimeoutError(
+                    f"Timed out waiting for {description} to finish deleting. "
+                    "Retry the stack deletion once it is gone.")
+            logger.info(f"Waiting for {description} to finish deleting")
+            time.sleep(DELETE_POLL_INTERVAL_SECONDS)
+    except not_found_exception:
+        logger.info(f"{description} does not exist, so there is nothing to delete")
+
+
+def delete_cluster(eks_client, cluster_name, context):
+    """
+    Delete an EKS cluster and wait for the deletion to finish.
+
+    EKS removes the cluster security group only after the cluster is gone, and the VPC
+    can't be deleted until then.
+    """
+    delete_and_wait(
+        describe=lambda: eks_client.describe_cluster(name=cluster_name)['cluster']['status'],
+        delete=lambda: eks_client.delete_cluster(name=cluster_name),
+        not_found_exception=eks_client.exceptions.ResourceNotFoundException,
+        description=f"EKS cluster {cluster_name}",
+        context=context,
+    )
+
+
+def delete_nodegroup(eks_client, cluster_name, nodegroup_name, context):
+    """
+    Delete an EKS managed node group and wait for the deletion to finish.
+
+    EKS won't delete a cluster that still has node groups. EKS also removes the node
+    role's instance profile with the node group, so the role can be deleted afterwards.
+    """
+    nodegroup = {'clusterName': cluster_name, 'nodegroupName': nodegroup_name}
+    delete_and_wait(
+        describe=lambda: eks_client.describe_nodegroup(**nodegroup)['nodegroup']['status'],
+        delete=lambda: eks_client.delete_nodegroup(**nodegroup),
+        not_found_exception=eks_client.exceptions.ResourceNotFoundException,
+        description=f"EKS node group {nodegroup_name} in cluster {cluster_name}",
+        context=context,
+    )
+
+
+def delete_access_entry(eks_client, cluster_name, principal_arn):
+    """
+    Delete an EKS access entry. A missing entry or cluster counts as deleted.
+    """
+    try:
+        eks_client.delete_access_entry(clusterName=cluster_name, principalArn=principal_arn)
+        logger.info(f"Deleted access entry for {principal_arn} in EKS cluster {cluster_name}")
+    except eks_client.exceptions.ResourceNotFoundException:
+        logger.info(f"Access entry for {principal_arn} in EKS cluster {cluster_name} does not exist")
 
 
 def nodegroup_handler(event, context):
@@ -289,7 +357,6 @@ def nodegroup_handler(event, context):
     """
     try:
         eks_client = init_eks_client()
-        iam_client = boto3.client('iam')
 
         cluster_name = event['ResourceProperties']['ClusterName']
         logger.info(f"cluster name : {cluster_name}")
@@ -299,28 +366,7 @@ def nodegroup_handler(event, context):
 
         # Handle Delete event
         if event['RequestType'] == 'Delete':
-            response = eks_client.describe_nodegroup(
-                clusterName=cluster_name,
-                nodegroupName=nodegroup_name
-            )
-            nodegroup_role_arn = response['nodegroup']['nodeRole']
-            print(f"IAM Role ARN associated with the EKS node group: {nodegroup_role_arn}")
-
-            role_name = nodegroup_role_arn.split('/')[-1]
-            response = iam_client.list_instance_profiles_for_role(RoleName=role_name)
-            instance_profiles = response['InstanceProfiles']
-            for profile in instance_profiles:
-                # Process each profile
-                instance_profile_name = profile['InstanceProfileName']
-                logger.info(f"Processing instance profile: {instance_profile_name}")
-
-                iam_client.remove_role_from_instance_profile(
-                    InstanceProfileName=instance_profile_name,
-                    RoleName=role_name
-                )
-                print(f"Removed role {role_name} from instance profile: {instance_profile_name}")
-
-            eks_client.delete_nodegroup(clusterName=cluster_name, nodegroupName=nodegroup_name)
+            delete_nodegroup(eks_client, cluster_name, nodegroup_name, context)
             cfnresponse.send(event, context, cfnresponse.SUCCESS, {"Message": "Resource deleted"})
             return {
                 'PhysicalResourceId': event['PhysicalResourceId']
@@ -391,9 +437,7 @@ def access_entry_handler(event, context):
 
         # Handle Delete event
         if event['RequestType'] == 'Delete':
-            logger.info(f"access entry principal arn : {principal_arn}")
-
-            eks_client.delete_access_entry(clusterName=cluster_name, principalArn=principal_arn)
+            delete_access_entry(eks_client, cluster_name, principal_arn)
             cfnresponse.send(event, context, cfnresponse.SUCCESS, {"Message": "Resource deleted"})
             return {
                 'PhysicalResourceId': event['PhysicalResourceId']
