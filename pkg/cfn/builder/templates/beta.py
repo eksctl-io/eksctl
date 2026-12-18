@@ -158,7 +158,8 @@ def handler(event, context):
     """
     Lambda function handler for CloudFormation custom resource.
     """
-    logger.info("Received event: " + json.dumps(event, default=str))
+    # Redact the presigned ResponseURL so log readers can't forge a response.
+    logger.info("Received event: " + json.dumps({**event, 'ResponseURL': '<redacted>'}, default=str))
 
     # Validate that the invocation is from CloudFormation
     if 'RequestType' not in event:

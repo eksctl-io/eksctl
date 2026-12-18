@@ -228,6 +228,15 @@ class AccessEntryDeleteTest(BetaTestCase):
         self.assertEqual(self.eks.access_entries, set())
 
 
+class EventLoggingTest(BetaTestCase):
+    def test_logged_event_omits_presigned_response_url(self):
+        with self.assertLogs(self.beta.logger) as logs:
+            self.run_handler("Delete", "Custom::EksCluster", Name="demo")
+        self.assertIn("<redacted>", logs.output[0])
+        self.assertNotIn("example.com/response", "\n".join(logs.output))
+        self.assertEqual(self.cfn.send.call_args.args[0]["ResponseURL"], "https://example.com/response")
+
+
 class CreateRequestTest(BetaTestCase):
     """ServiceToken and ServiceTimeout configure CloudFormation, so they must not reach EKS."""
     CFN_PROPERTIES = {"ServiceToken": "arn:function", "ServiceTimeout": "2100"}
