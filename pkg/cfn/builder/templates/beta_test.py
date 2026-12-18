@@ -228,5 +228,26 @@ class AccessEntryDeleteTest(BetaTestCase):
         self.assertEqual(self.eks.access_entries, set())
 
 
+class CreateRequestTest(BetaTestCase):
+    """ServiceToken and ServiceTimeout configure CloudFormation, so they must not reach EKS."""
+    CFN_PROPERTIES = {"ServiceToken": "arn:function", "ServiceTimeout": "2100"}
+
+    def test_cluster_create_request(self):
+        status, _ = self.run_handler("Create", "Custom::EksCluster", Name="demo", RoleArn="arn:role",
+                                     ResourcesVpcConfig={}, IAMPrincipalArn="arn:admin",
+                                     STSRoleArn="arn:sts", **self.CFN_PROPERTIES)
+        self.assertEqual(status, "SUCCESS")
+        self.assertEqual(self.eks.requests["create_cluster"],
+                         {"name": "demo", "roleArn": "arn:role", "resourcesVpcConfig": {}, "tags": {}})
+
+    def test_nodegroup_create_request(self):
+        self.eks.clusters["demo"] = {"status": "ACTIVE"}
+        status, _ = self.run_handler("Create", "Custom::EksManagedNodeGroup", ClusterName="demo",
+                                     NodegroupName="ng", **self.CFN_PROPERTIES)
+        self.assertEqual(status, "SUCCESS")
+        self.assertEqual(self.eks.requests["create_nodegroup"],
+                         {"clusterName": "demo", "nodegroupName": "ng", "tags": {}})
+
+
 if __name__ == "__main__":
     unittest.main()

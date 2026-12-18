@@ -25,6 +25,9 @@ var betaResourcesTemplate []byte
 //go:embed templates/beta.py
 var lambdaBetaPy []byte
 
+// betaCustomResourceServiceTimeout is the ServiceTimeout, in seconds. It allows for one Lambda retry.
+const betaCustomResourceServiceTimeout = "2100"
+
 func addBetaResources(stsAPI awsapi.STS, stackName string, clusterTemplate *gfn.Template, g *gfneks.Cluster) error {
 
 	identity, err := stsAPI.GetCallerIdentity(context.TODO(), &sts.GetCallerIdentityInput{})
@@ -120,6 +123,7 @@ func addBetaResources(stsAPI awsapi.STS, stackName string, clusterTemplate *gfn.
 		customResource.Properties["ZonalShiftConfig"] = g.ZonalShiftConfig
 	}
 
+	customResource.Properties["ServiceTimeout"] = gfnt.NewString(betaCustomResourceServiceTimeout)
 	customResource.Properties["IAMPrincipalArn"] = gfnt.NewString(iamARN)
 	customResource.Properties["STSRoleArn"] = gfnt.NewString(roleArn)
 
@@ -150,6 +154,7 @@ func addBetaManagedNodeGroupResources(managedResource *gfneks.Nodegroup, stackNa
 	customResource.Properties = make(map[string]interface{})
 	functionArn := gfnt.MakeFnImportValueString(fmt.Sprintf("eksctl-%s-cluster::EKSFunctionArn", stackName))
 	customResource.Properties["ServiceToken"] = functionArn
+	customResource.Properties["ServiceTimeout"] = gfnt.NewString(betaCustomResourceServiceTimeout)
 
 	if managedResource.AmiType != nil {
 		customResource.Properties["AmiType"] = managedResource.AmiType
@@ -255,6 +260,7 @@ func addBetaAccessEntry(stackName string, accessEntryType string) *gfn.CustomRes
 	customResource.Properties = make(map[string]interface{})
 	functionArn := gfnt.MakeFnImportValueString(fmt.Sprintf("eksctl-%s-cluster::EKSFunctionArn", stackName))
 	customResource.Properties["ServiceToken"] = functionArn
+	customResource.Properties["ServiceTimeout"] = gfnt.NewString(betaCustomResourceServiceTimeout)
 	customResource.Properties["PrincipalArn"] = gfnt.MakeFnGetAttString(cfnIAMInstanceRoleName, "Arn")
 	customResource.Properties["ClusterName"] = gfnt.NewString(stackName)
 	customResource.Properties["Type"] = gfnt.NewString(accessEntryType)

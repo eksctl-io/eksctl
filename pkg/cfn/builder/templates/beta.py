@@ -205,6 +205,8 @@ def cluster_handler(event, context):
 
         # cleanup create_cluster_payload as not all fields can be sent to EKS create_cluster API
         del create_cluster_payload['serviceToken']
+        # ServiceTimeout is for CloudFormation, not EKS.
+        create_cluster_payload.pop('serviceTimeout', None)
         del create_cluster_payload['iAMPrincipalArn']
         del create_cluster_payload['sTSRoleArn']
         replace_boolean_strings(create_cluster_payload)
@@ -376,6 +378,8 @@ def nodegroup_handler(event, context):
         nodegroup_payload = convert_keys_to_lowercase_first_letter(
             copy.deepcopy(event['ResourceProperties']))
         del nodegroup_payload['serviceToken']
+        # ServiceTimeout is for CloudFormation, not EKS.
+        nodegroup_payload.pop('serviceTimeout', None)
         replace_boolean_strings(nodegroup_payload)
         replace_integer_strings(nodegroup_payload)
 
