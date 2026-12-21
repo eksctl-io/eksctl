@@ -18,7 +18,7 @@ type IAMIdentityMapping struct {
 }
 
 func (im *IAMIdentityMapping) hasARNOptions() bool {
-	return im.hasARN() && im.hasUsername() && im.hasGroups()
+	return im.hasARN() || im.hasUsername() || im.hasGroups()
 }
 
 func (im *IAMIdentityMapping) hasARN() bool {
@@ -37,7 +37,7 @@ func (im *IAMIdentityMapping) Validate() error {
 
 	if im.ServiceName != "" {
 		if im.hasARNOptions() {
-			return errors.New("cannot use arn, username, and groups with serviceName")
+			return errors.New("cannot use arn, username, or groups with serviceName")
 		}
 		if im.Namespace == "" {
 			return errors.New("namespace is required when using serviceName")
