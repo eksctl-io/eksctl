@@ -38,6 +38,15 @@ func (ipnet *IPNet) DeepCopyInto(out *IPNet) {
 		*out = *new(IPNet)
 	} else {
 		*out = *ipnet
+		// Copy the slices too, otherwise the copy shares memory with the receiver.
+		if ipnet.IP != nil {
+			out.IP = make(net.IP, len(ipnet.IP))
+			copy(out.IP, ipnet.IP)
+		}
+		if ipnet.Mask != nil {
+			out.Mask = make(net.IPMask, len(ipnet.Mask))
+			copy(out.Mask, ipnet.Mask)
+		}
 	}
 }
 
