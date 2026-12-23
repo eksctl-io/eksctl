@@ -307,6 +307,7 @@ func externalDNSHostedZonesStatements() []cft.MapOfInterfaces {
 				"route53:ListHostedZones",
 				"route53:ListResourceRecordSets",
 				"route53:ListTagsForResource",
+				"route53:ListTagsForResources",
 			},
 		},
 	}
