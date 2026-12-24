@@ -238,8 +238,8 @@ $ eksctl update addon -f config.yaml
 
 When updating an addon, specifying `addon.PodIdentityAssociations` will represent the single source of truth for the state that the addon shall have, after the update operation is completed. Behind the scenes, different types of operations are performed in order to achieve the desired state i.e.
 
-- create pod identites that are present in the config file, but missing on the cluster
-- delete existing pod identites that were removed from the config file, together with any associated IAM resources
+- create pod identities that are present in the config file, but missing on the cluster
+- delete existing pod identities that were removed from the config file, together with any associated IAM resources
 - update existing pod identities that are also present in the config file, and for which the set of IAM permissions has changed
 
 ???+ note
@@ -368,7 +368,7 @@ Behind the scenes, the command will apply the following steps:
 - install the `eks-pod-identity-agent` addon if not already active on the cluster
 - identify all IAM Roles that are associated with iamserviceaccounts
 - identify all IAM Roles that are associated with EKS addons that support pod identity associations
-- update the IAM trust policy of all identified roles, with an additional trusted entity, pointing to the new EKS Service principal (and, optionally, remove exising OIDC provider trust relationship)
+- update the IAM trust policy of all identified roles, with an additional trusted entity, pointing to the new EKS Service principal (and, optionally, remove existing OIDC provider trust relationship)
 - create pod identity associations for filtered roles associated with iamserviceaccounts
 - update EKS addons with pod identities (EKS API will create the pod identities behind the scenes)
 
