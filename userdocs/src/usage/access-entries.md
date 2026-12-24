@@ -108,7 +108,7 @@ An example config file for creating access entries can be found [here](https://g
 
 ### Fetch access entries
 
-The user can retieve all access entries associated with a certain cluster by running one of the following:
+The user can retrieve all access entries associated with a certain cluster by running one of the following:
 
 ```shell
 eksctl get accessentry -f config.yaml

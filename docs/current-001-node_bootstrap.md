@@ -85,7 +85,7 @@ The main files are the [bootstrap script](#bootstrap-script-for-amazon-linux-2),
 [kubelet.yaml](#kubelet-configuration) and the [kubeconfig.yalm](#kubeconfig).
 
 
-### [Bootstrap Script for Amazon Linux 2](https://github.com/eksctl-io/eksctl/blob/master/pkg/nodebootstrap/assets/bootstrap.al2.sh)
+### [Bootstrap Script for Amazon Linux 2](https://github.com/eksctl-io/eksctl/blob/master/pkg/nodebootstrap/assets/scripts/bootstrap.al2.sh)
 
 This is sent as one of the `runScript`s  in the `userData` and it is used to bootstrap the node. It can also be
 [overwritten](/usage/schema/#nodeGroups-overrideBootstrapCommand) by the user or appended with
@@ -142,7 +142,7 @@ systemctl start kubelet
 </pre>
 
 
-### [Bootstrap Script for Ubuntu](https://github.com/eksctl-io/eksctl/blob/master/pkg/nodebootstrap/assets/bootstrap.ubuntu.sh)
+### [Bootstrap Script for Ubuntu](https://github.com/eksctl-io/eksctl/blob/master/pkg/nodebootstrap/assets/scripts/bootstrap.ubuntu.sh)
 
 Same as above, but Ubuntu-specific commands are used instead of `systemctl` and the drop-in unit.
 
