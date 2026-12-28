@@ -29,15 +29,20 @@ import (
 
 // https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-ec2-launchtemplate-blockdevicemapping-ebs.html
 const (
-	MinThroughput = DefaultNodeVolumeThroughput
-	MaxThroughput = 1000
-	MinIO1Iops    = DefaultNodeVolumeIO1IOPS
-	MaxIO1Iops    = 64000
-	MinIO2Iops    = DefaultNodeVolumeIO2IOPS
-	MaxIO2Iops    = 256000
-	MinGP3Iops    = DefaultNodeVolumeGP3IOPS
-	MaxGP3Iops    = 16000
-	OneDay        = 86400
+	MinThroughput     = DefaultNodeVolumeThroughput
+	MaxThroughput     = 1000
+	MinIO1Iops        = DefaultNodeVolumeIO1IOPS
+	MaxIO1Iops        = 64000
+	MinIO2Iops        = DefaultNodeVolumeIO2IOPS
+	MaxIO2Iops        = 256000
+	MinGP3Iops        = DefaultNodeVolumeGP3IOPS
+	MaxGP3Iops        = 16000
+	MaxGP3AThroughput = 2000
+	MinGP3AIops       = 1000
+	MaxGP3AIops       = 80000
+	MinIO2AIops       = DefaultNodeVolumeIO2AIOPS
+	MaxIO2AIops       = 256000
+	OneDay            = 86400
 )
 
 // https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-ec2-launchtemplate-connectiontrackingspecification.html
@@ -1041,8 +1046,8 @@ func validateConnectionTracking(connectionTracking *ConnectionTracking, path str
 func validateVolumeOpts(ng *NodeGroupBase, path string, controlPlaneOnOutposts bool) error {
 	if ng.VolumeType != nil {
 		volumeType := *ng.VolumeType
-		if ng.VolumeIOPS != nil && volumeType != NodeVolumeTypeIO1 && volumeType != NodeVolumeTypeIO2 && volumeType != NodeVolumeTypeGP3 {
-			return fmt.Errorf("%s.volumeIOPS is only supported for %s, %s and %s volume types", path, NodeVolumeTypeIO1, NodeVolumeTypeIO2, NodeVolumeTypeGP3)
+		if ng.VolumeIOPS != nil && !isIOPSVolumeType(volumeType) {
+			return fmt.Errorf("%s.volumeIOPS is only supported for %s, %s, %s, %s and %s volume types", path, NodeVolumeTypeIO1, NodeVolumeTypeIO2, NodeVolumeTypeGP3, NodeVolumeTypeGP3A, NodeVolumeTypeIO2A)
 		}
 
 		if volumeType == NodeVolumeTypeIO1 {
@@ -1057,8 +1062,23 @@ func validateVolumeOpts(ng *NodeGroupBase, path string, controlPlaneOnOutposts b
 			}
 		}
 
-		if ng.VolumeThroughput != nil && volumeType != NodeVolumeTypeGP3 {
-			return fmt.Errorf("%s.volumeThroughput is only supported for %s volume type", path, NodeVolumeTypeGP3)
+		if volumeType == NodeVolumeTypeIO2A {
+			if ng.VolumeIOPS != nil && (*ng.VolumeIOPS < MinIO2AIops || *ng.VolumeIOPS > MaxIO2AIops) {
+				return fmt.Errorf("value for %s.volumeIOPS must be within range %d-%d", path, MinIO2AIops, MaxIO2AIops)
+			}
+		}
+
+		if volumeType == NodeVolumeTypeGP3A {
+			if ng.VolumeIOPS != nil && (*ng.VolumeIOPS < MinGP3AIops || *ng.VolumeIOPS > MaxGP3AIops) {
+				return fmt.Errorf("value for %s.volumeIOPS must be within range %d-%d", path, MinGP3AIops, MaxGP3AIops)
+			}
+			if ng.VolumeThroughput != nil && (*ng.VolumeThroughput < MinThroughput || *ng.VolumeThroughput > MaxGP3AThroughput) {
+				return fmt.Errorf("value for %s.volumeThroughput must be within range %d-%d", path, MinThroughput, MaxGP3AThroughput)
+			}
+		}
+
+		if ng.VolumeThroughput != nil && volumeType != NodeVolumeTypeGP3 && volumeType != NodeVolumeTypeGP3A {
+			return fmt.Errorf("%s.volumeThroughput is only supported for %s and %s volume types", path, NodeVolumeTypeGP3, NodeVolumeTypeGP3A)
 		}
 
 		if controlPlaneOnOutposts && volumeType != NodeVolumeTypeGP2 {
@@ -1077,6 +1097,14 @@ func validateVolumeOpts(ng *NodeGroupBase, path string, controlPlaneOnOutposts b
 	}
 
 	return nil
+}
+
+func isIOPSVolumeType(volumeType string) bool {
+	switch volumeType {
+	case NodeVolumeTypeIO1, NodeVolumeTypeIO2, NodeVolumeTypeGP3, NodeVolumeTypeGP3A, NodeVolumeTypeIO2A:
+		return true
+	}
+	return false
 }
 
 func validateIdentityProvider(idP IdentityProvider) error {

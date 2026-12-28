@@ -434,6 +434,10 @@ const (
 	NodeVolumeTypeSC1 = "sc1"
 	// NodeVolumeTypeST1 is Throughput Optimized HDD
 	NodeVolumeTypeST1 = "st1"
+	// NodeVolumeTypeGP3A is General Purpose SSD adaptive volume
+	NodeVolumeTypeGP3A = "gp3a"
+	// NodeVolumeTypeIO2A is Provisioned IOPS SSD adaptive volume
+	NodeVolumeTypeIO2A = "io2a"
 )
 
 // NodeGroupType defines the nodegroup type
@@ -454,6 +458,8 @@ const (
 	DefaultNodeVolumeIO2IOPS = 100
 	// DefaultNodeVolumeGP3IOPS defines the default throughput for gp3, set to the min value
 	DefaultNodeVolumeGP3IOPS = 3000
+	// DefaultNodeVolumeIO2AIOPS defines the default iops for io2a volumes, set to the min value
+	DefaultNodeVolumeIO2AIOPS = 100
 )
 
 // Values for `IPFamily`
@@ -591,6 +597,8 @@ func SupportedNodeVolumeTypes() []string {
 		NodeVolumeTypeIO2,
 		NodeVolumeTypeSC1,
 		NodeVolumeTypeST1,
+		NodeVolumeTypeGP3A,
+		NodeVolumeTypeIO2A,
 	}
 }
 

@@ -307,6 +307,8 @@ var _ = Describe("Outposts validation", func() {
 		Entry(api.NodeVolumeTypeIO2, api.NodeVolumeTypeIO2, true),
 		Entry(api.NodeVolumeTypeSC1, api.NodeVolumeTypeSC1, true),
 		Entry(api.NodeVolumeTypeST1, api.NodeVolumeTypeST1, true),
+		Entry(api.NodeVolumeTypeGP3A, api.NodeVolumeTypeGP3A, true),
+		Entry(api.NodeVolumeTypeIO2A, api.NodeVolumeTypeIO2A, true),
 		Entry(api.NodeVolumeTypeGP2, api.NodeVolumeTypeGP2, false),
 	)
 
