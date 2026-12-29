@@ -26,7 +26,7 @@ If the version is earlier than 0.235.0, replace the policy document:
 
 1. Save the following document as `karpenter-controller-policy.json`. Replace `<partition>` (for example `aws`),
    `<region>`, `<account-id>` and `<cluster-name>`. In the China regions, use `ec2.amazonaws.com.cn` for
-   `iam:PassedToService`. If the cluster was created without `withSpotInterruptionQueue`, remove the last statement.
+   `iam:PassedToService`. If the cluster was created without `withSpotInterruptionQueue`, remove the statement with the `Sid` `AllowInterruptionQueueActions`.
 
     ```json
     {
@@ -81,11 +81,13 @@ If the version is earlier than 0.235.0, replace the policy document:
           "Condition": {
             "StringEquals": {
               "aws:ResourceTag/kubernetes.io/cluster/<cluster-name>": "owned"
+            },
+            "StringLike": {
+              "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
             }
           },
           "Effect": "Allow",
-          "Resource": "arn:<partition>:ec2:<region>:*:instance/*",
-          "Sid": "AllowScopedResourceTagging"
+          "Resource": "arn:<partition>:ec2:<region>:*:instance/*"
         },
         {
           "Action": [
@@ -105,6 +107,21 @@ If the version is earlier than 0.235.0, replace the policy document:
             "arn:<partition>:ec2:<region>:*:instance/*",
             "arn:<partition>:ec2:<region>:*:launch-template/*"
           ]
+        },
+        {
+          "Action": [
+            "ec2:CreateTags"
+          ],
+          "Condition": {
+            "StringEquals": {
+              "aws:ResourceTag/kubernetes.io/cluster/<cluster-name>": "owned"
+            },
+            "StringLike": {
+              "aws:ResourceTag/karpenter.sh/nodepool": "*"
+            }
+          },
+          "Effect": "Allow",
+          "Resource": "arn:<partition>:ec2:<region>:*:instance/*"
         },
         {
           "Action": [
@@ -217,7 +234,8 @@ If the version is earlier than 0.235.0, replace the policy document:
             "sqs:ReceiveMessage"
           ],
           "Effect": "Allow",
-          "Resource": "arn:<partition>:sqs:<region>:<account-id>:<cluster-name>"
+          "Resource": "arn:<partition>:sqs:<region>:<account-id>:<cluster-name>",
+          "Sid": "AllowInterruptionQueueActions"
         }
       ],
       "Version": "2012-10-17"

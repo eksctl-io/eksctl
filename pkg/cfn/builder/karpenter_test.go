@@ -170,13 +170,15 @@ var expectedTemplate = `{
               "Condition": {
                 "StringEquals": {
                   "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
                 }
               },
               "Effect": "Allow",
               "Resource": {
                 "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              },
-              "Sid": "AllowScopedResourceTagging"
+              }
             },
             {
               "Action": [
@@ -200,6 +202,23 @@ var expectedTemplate = `{
                   "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
                 }
               ]
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
             },
             {
               "Action": [
@@ -514,13 +533,15 @@ var expectedTemplateWithPermissionBoundary = `{
               "Condition": {
                 "StringEquals": {
                   "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
                 }
               },
               "Effect": "Allow",
               "Resource": {
                 "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              },
-              "Sid": "AllowScopedResourceTagging"
+              }
             },
             {
               "Action": [
@@ -544,6 +565,23 @@ var expectedTemplateWithPermissionBoundary = `{
                   "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
                 }
               ]
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
             },
             {
               "Action": [
@@ -883,13 +921,15 @@ var expectedTemplateWithSpotInterruptionQueue = `{
               "Condition": {
                 "StringEquals": {
                   "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
                 }
               },
               "Effect": "Allow",
               "Resource": {
                 "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              },
-              "Sid": "AllowScopedResourceTagging"
+              }
             },
             {
               "Action": [
@@ -913,6 +953,23 @@ var expectedTemplateWithSpotInterruptionQueue = `{
                   "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
                 }
               ]
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
             },
             {
               "Action": [
@@ -1064,7 +1121,8 @@ var expectedTemplateWithSpotInterruptionQueue = `{
                   "KarpenterInterruptionQueue",
                   "Arn"
                 ]
-              }
+              },
+              "Sid": "AllowInterruptionQueueActions"
             }
           ],
           "Version": "2012-10-17"

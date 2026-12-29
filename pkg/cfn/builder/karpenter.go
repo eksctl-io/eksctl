@@ -160,6 +160,7 @@ func (k *KarpenterResourceSet) addResourcesForKarpenter() error {
 
 	if api.IsEnabled(k.clusterSpec.Karpenter.WithSpotInterruptionQueue) {
 		rolePolicyStatements = append(rolePolicyStatements, cft.MapOfInterfaces{
+			"Sid":      "AllowInterruptionQueueActions",
 			"Effect":   effectAllow,
 			"Resource": gfnt.MakeFnGetAtt(KarpenterInterruptionQueue, gfnt.NewString("Arn")),
 			"Action": []string{
@@ -240,8 +241,12 @@ func (k *KarpenterResourceSet) makeControllerPolicyStatements() []cft.MapOfInter
 				},
 			},
 		},
-		{
-			"Sid":      "AllowScopedResourceTagging",
+	}
+
+	// Post-launch tagging, termination and launch template deletion require the owner tag that Karpenter applies at
+	// launch, so the controller cannot tag other cluster-owned instances and then terminate them.
+	for _, ownerTag := range []string{"karpenter.sh/provisioner-name", "karpenter.sh/nodepool"} {
+		statements = append(statements, cft.MapOfInterfaces{
 			"Effect":   effectAllow,
 			"Resource": ec2ARN("instance"),
 			"Action":   []string{ec2CreateTags},
@@ -249,12 +254,11 @@ func (k *KarpenterResourceSet) makeControllerPolicyStatements() []cft.MapOfInter
 				"StringEquals": cft.MapOfInterfaces{
 					resourceTag(clusterOwnedTag): "owned",
 				},
+				"StringLike": cft.MapOfInterfaces{
+					resourceTag(ownerTag): "*",
+				},
 			},
-		},
-	}
-
-	for _, ownerTag := range []string{"karpenter.sh/provisioner-name", "karpenter.sh/nodepool"} {
-		statements = append(statements, cft.MapOfInterfaces{
+		}, cft.MapOfInterfaces{
 			"Effect":   effectAllow,
 			"Resource": []*gfnt.Value{ec2ARN("instance"), ec2ARN("launch-template")},
 			"Action":   []string{ec2TerminateInstances, ec2DeleteLaunchTemplate},
