@@ -129,9 +129,18 @@ uses a different `role`, or an `instanceProfile` that contains a different role,
 
 ### Updating the controller policy on existing clusters
 
-`eksctl` creates the controller policy only when it creates the Karpenter stack. Clusters created with an earlier
-`eksctl` release keep the earlier policy, which grants the controller's actions on all resources. To use the scoped
-policy on such a cluster, replace the policy document:
+`eksctl` creates the controller policy only when it creates the Karpenter stack. The scoped policy is created by
+`eksctl` 0.235.0 and later. Clusters whose Karpenter stack was created by an earlier `eksctl` release keep the earlier
+policy, which grants the controller's actions on all resources.
+
+To find the `eksctl` version that created the Karpenter stack, run:
+
+```console
+aws cloudformation describe-stacks --region <region> --stack-name eksctl-<cluster-name>-karpenter \
+  --query "Stacks[0].Tags[?Key=='alpha.eksctl.io/eksctl-version'].Value" --output text
+```
+
+If the version is earlier than 0.235.0, replace the policy document:
 
 1. Save the following document as `karpenter-controller-policy.json`. Replace `<partition>` (for example `aws`),
    `<region>`, `<account-id>` and `<cluster-name>`. In the China regions, use `ec2.amazonaws.com.cn` for
