@@ -156,43 +156,7 @@ func (k *KarpenterResourceSet) addResourcesForKarpenter() error {
 	k.newResource(KarpenterNodeInstanceProfile, &instanceProfile)
 
 	managedPolicyName := gfnt.NewString(fmt.Sprintf("eksctl-%s-%s", KarpenterManagedPolicy, k.clusterSpec.Metadata.Name))
-	rolePolicyStatements := []cft.MapOfInterfaces{
-		{
-			"Effect":   effectAllow,
-			"Resource": resourceAll,
-			"Action": []string{
-				ec2CreateFleet,
-				ec2CreateLaunchTemplate,
-				ec2CreateTags,
-				ec2DescribeAvailabilityZones,
-				ec2DescribeInstanceTypeOfferings,
-				ec2DescribeInstanceTypes,
-				ec2DescribeInstances,
-				ec2DescribeLaunchTemplates,
-				ec2DescribeSecurityGroups,
-				ec2DescribeSubnets,
-				ec2DeleteLaunchTemplate,
-				ec2RunInstances,
-				ec2TerminateInstances,
-				ec2DescribeImages,
-				ec2DescribeSpotPriceHistory,
-				ec2DescribeCapacityReservations,
-				iamPassRole,
-				iamCreateServiceLinkedRole,
-				iamGetInstanceProfile,
-				iamCreateInstanceProfile,
-				iamDeleteInstanceProfile,
-				iamTagInstanceProfile,
-				iamAddRoleToInstanceProfile,
-				iamRemoveRoleFromInstanceProfile,
-				iamListInstanceProfiles,
-				iamListInstanceProfilesForRole,
-				eksDescribeCluster,
-				ssmGetParameter,
-				pricingGetProducts,
-			},
-		},
-	}
+	rolePolicyStatements := k.makeControllerPolicyStatements()
 
 	if api.IsEnabled(k.clusterSpec.Karpenter.WithSpotInterruptionQueue) {
 		rolePolicyStatements = append(rolePolicyStatements, cft.MapOfInterfaces{
@@ -215,6 +179,172 @@ func (k *KarpenterResourceSet) addResourcesForKarpenter() error {
 	k.newResource(KarpenterManagedPolicy, &managedPolicy)
 
 	return nil
+}
+
+// makeControllerPolicyStatements returns the IAM statements for the Karpenter controller.
+// Mutating actions are scoped to resources Karpenter itself creates for this cluster, following
+// the upstream Karpenter reference policy. The tag conditions only rely on tags that every
+// supported Karpenter version (>= v0.20.0) applies:
+//   - instances: kubernetes.io/cluster/<cluster>=owned, plus karpenter.sh/provisioner-name (< v0.32)
+//     or karpenter.sh/nodepool (>= v0.32)
+//   - launch templates: karpenter.k8s.aws/cluster=<cluster>
+//   - instance profiles (only managed by Karpenter >= v0.32): kubernetes.io/cluster/<cluster>=owned,
+//     topology.kubernetes.io/region=<region> and karpenter.k8s.aws/ec2nodeclass
+func (k *KarpenterResourceSet) makeControllerPolicyStatements() []cft.MapOfInterfaces {
+	clusterName := k.clusterSpec.Metadata.Name
+	clusterOwnedTag := fmt.Sprintf("kubernetes.io/cluster/%s", clusterName)
+	resourceTag := func(key string) string { return "aws:ResourceTag/" + key }
+	requestTag := func(key string) string { return "aws:RequestTag/" + key }
+	ec2ARN := func(resourceType string) *gfnt.Value {
+		return gfnt.MakeFnSubString(fmt.Sprintf("arn:${%s}:ec2:${%s}:*:%s/*", gfnt.Partition, gfnt.Region, resourceType))
+	}
+	instanceProfileARN := gfnt.MakeFnSubString(fmt.Sprintf("arn:${%s}:iam::${%s}:instance-profile/*", gfnt.Partition, gfnt.AccountID))
+
+	statements := []cft.MapOfInterfaces{
+		{
+			// Read-only and resource-creating actions. Escalation through RunInstances/CreateFleet is
+			// prevented by scoping iam:PassRole below, and tags applied at launch only touch new resources.
+			"Effect":   effectAllow,
+			"Resource": resourceAll,
+			"Action": []string{
+				ec2CreateFleet,
+				ec2CreateLaunchTemplate,
+				ec2DescribeAvailabilityZones,
+				ec2DescribeInstanceTypeOfferings,
+				ec2DescribeInstanceTypes,
+				ec2DescribeInstances,
+				ec2DescribeLaunchTemplates,
+				ec2DescribeSecurityGroups,
+				ec2DescribeSubnets,
+				ec2RunInstances,
+				ec2DescribeImages,
+				ec2DescribeSpotPriceHistory,
+				ec2DescribeCapacityReservations,
+				iamCreateServiceLinkedRole,
+				iamGetInstanceProfile,
+				iamListInstanceProfiles,
+				iamListInstanceProfilesForRole,
+				eksDescribeCluster,
+				ssmGetParameter,
+				pricingGetProducts,
+			},
+		},
+		{
+			"Sid":      "AllowScopedResourceCreationTagging",
+			"Effect":   effectAllow,
+			"Resource": resourceAll,
+			"Action":   []string{ec2CreateTags},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					"ec2:CreateAction": []string{"RunInstances", "CreateFleet", "CreateLaunchTemplate"},
+				},
+			},
+		},
+		{
+			"Sid":      "AllowScopedResourceTagging",
+			"Effect":   effectAllow,
+			"Resource": ec2ARN("instance"),
+			"Action":   []string{ec2CreateTags},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					resourceTag(clusterOwnedTag): "owned",
+				},
+			},
+		},
+	}
+
+	for _, ownerTag := range []string{"karpenter.sh/provisioner-name", "karpenter.sh/nodepool"} {
+		statements = append(statements, cft.MapOfInterfaces{
+			"Effect":   effectAllow,
+			"Resource": ec2ARN("instance"),
+			"Action":   []string{ec2TerminateInstances},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					resourceTag(clusterOwnedTag): "owned",
+				},
+				"StringLike": cft.MapOfInterfaces{
+					resourceTag(ownerTag): "*",
+				},
+			},
+		})
+	}
+
+	return append(statements,
+		cft.MapOfInterfaces{
+			"Sid":      "AllowScopedLaunchTemplateDeletion",
+			"Effect":   effectAllow,
+			"Resource": ec2ARN("launch-template"),
+			"Action":   []string{ec2DeleteLaunchTemplate},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					resourceTag("karpenter.k8s.aws/cluster"): clusterName,
+				},
+			},
+		},
+		cft.MapOfInterfaces{
+			"Sid":      "AllowPassingInstanceRole",
+			"Effect":   effectAllow,
+			"Resource": gfnt.MakeFnGetAttString(KarpenterNodeRoleName, "Arn"),
+			"Action":   []string{iamPassRole},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					"iam:PassedToService": []interface{}{"ec2.amazonaws.com", MakeServiceRef("EC2")},
+				},
+			},
+		},
+		cft.MapOfInterfaces{
+			"Sid":      "AllowScopedInstanceProfileCreationActions",
+			"Effect":   effectAllow,
+			"Resource": instanceProfileARN,
+			"Action":   []string{iamCreateInstanceProfile},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					requestTag(clusterOwnedTag):                 "owned",
+					requestTag("topology.kubernetes.io/region"): gfnt.RefRegion,
+				},
+				"StringLike": cft.MapOfInterfaces{
+					requestTag("karpenter.k8s.aws/ec2nodeclass"): "*",
+				},
+			},
+		},
+		cft.MapOfInterfaces{
+			"Sid":      "AllowScopedInstanceProfileTagActions",
+			"Effect":   effectAllow,
+			"Resource": instanceProfileARN,
+			"Action":   []string{iamTagInstanceProfile},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					resourceTag(clusterOwnedTag):                 "owned",
+					resourceTag("topology.kubernetes.io/region"): gfnt.RefRegion,
+					requestTag(clusterOwnedTag):                  "owned",
+					requestTag("topology.kubernetes.io/region"):  gfnt.RefRegion,
+				},
+				"StringLike": cft.MapOfInterfaces{
+					resourceTag("karpenter.k8s.aws/ec2nodeclass"): "*",
+					requestTag("karpenter.k8s.aws/ec2nodeclass"):  "*",
+				},
+			},
+		},
+		cft.MapOfInterfaces{
+			"Sid":      "AllowScopedInstanceProfileActions",
+			"Effect":   effectAllow,
+			"Resource": instanceProfileARN,
+			"Action": []string{
+				iamAddRoleToInstanceProfile,
+				iamRemoveRoleFromInstanceProfile,
+				iamDeleteInstanceProfile,
+			},
+			"Condition": cft.MapOfInterfaces{
+				"StringEquals": cft.MapOfInterfaces{
+					resourceTag(clusterOwnedTag):                 "owned",
+					resourceTag("topology.kubernetes.io/region"): gfnt.RefRegion,
+				},
+				"StringLike": cft.MapOfInterfaces{
+					resourceTag("karpenter.k8s.aws/ec2nodeclass"): "*",
+				},
+			},
+		},
+	)
 }
 
 func (k *KarpenterResourceSet) addSpotInterruptionQueueWithRules() {
