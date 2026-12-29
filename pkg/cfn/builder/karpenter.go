@@ -187,7 +187,7 @@ func (k *KarpenterResourceSet) addResourcesForKarpenter() error {
 // supported Karpenter version (>= v0.20.0) applies:
 //   - instances: kubernetes.io/cluster/<cluster>=owned, plus karpenter.sh/provisioner-name (< v0.32)
 //     or karpenter.sh/nodepool (>= v0.32)
-//   - launch templates: karpenter.k8s.aws/cluster=<cluster>
+//   - launch templates: karpenter.k8s.aws/cluster=<cluster> (< v1.1), or the same tags as instances (>= v1.1)
 //   - instance profiles (only managed by Karpenter >= v0.32): kubernetes.io/cluster/<cluster>=owned,
 //     topology.kubernetes.io/region=<region> and karpenter.k8s.aws/ec2nodeclass
 func (k *KarpenterResourceSet) makeControllerPolicyStatements() []cft.MapOfInterfaces {
@@ -256,8 +256,8 @@ func (k *KarpenterResourceSet) makeControllerPolicyStatements() []cft.MapOfInter
 	for _, ownerTag := range []string{"karpenter.sh/provisioner-name", "karpenter.sh/nodepool"} {
 		statements = append(statements, cft.MapOfInterfaces{
 			"Effect":   effectAllow,
-			"Resource": ec2ARN("instance"),
-			"Action":   []string{ec2TerminateInstances},
+			"Resource": []*gfnt.Value{ec2ARN("instance"), ec2ARN("launch-template")},
+			"Action":   []string{ec2TerminateInstances, ec2DeleteLaunchTemplate},
 			"Condition": cft.MapOfInterfaces{
 				"StringEquals": cft.MapOfInterfaces{
 					resourceTag(clusterOwnedTag): "owned",
@@ -271,6 +271,7 @@ func (k *KarpenterResourceSet) makeControllerPolicyStatements() []cft.MapOfInter
 
 	return append(statements,
 		cft.MapOfInterfaces{
+			// Karpenter < v1.1 tags launch templates with karpenter.k8s.aws/cluster only.
 			"Sid":      "AllowScopedLaunchTemplateDeletion",
 			"Effect":   effectAllow,
 			"Resource": ec2ARN("launch-template"),

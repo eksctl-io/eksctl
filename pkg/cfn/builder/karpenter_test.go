@@ -180,7 +180,8 @@ var expectedTemplate = `{
             },
             {
               "Action": [
-                "ec2:TerminateInstances"
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
               ],
               "Condition": {
                 "StringEquals": {
@@ -191,13 +192,19 @@ var expectedTemplate = `{
                 }
               },
               "Effect": "Allow",
-              "Resource": {
-                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              }
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
             },
             {
               "Action": [
-                "ec2:TerminateInstances"
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
               ],
               "Condition": {
                 "StringEquals": {
@@ -208,9 +215,14 @@ var expectedTemplate = `{
                 }
               },
               "Effect": "Allow",
-              "Resource": {
-                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              }
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
             },
             {
               "Action": [
@@ -512,7 +524,8 @@ var expectedTemplateWithPermissionBoundary = `{
             },
             {
               "Action": [
-                "ec2:TerminateInstances"
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
               ],
               "Condition": {
                 "StringEquals": {
@@ -523,13 +536,19 @@ var expectedTemplateWithPermissionBoundary = `{
                 }
               },
               "Effect": "Allow",
-              "Resource": {
-                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              }
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
             },
             {
               "Action": [
-                "ec2:TerminateInstances"
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
               ],
               "Condition": {
                 "StringEquals": {
@@ -540,9 +559,14 @@ var expectedTemplateWithPermissionBoundary = `{
                 }
               },
               "Effect": "Allow",
-              "Resource": {
-                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              }
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
             },
             {
               "Action": [
@@ -869,7 +893,8 @@ var expectedTemplateWithSpotInterruptionQueue = `{
             },
             {
               "Action": [
-                "ec2:TerminateInstances"
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
               ],
               "Condition": {
                 "StringEquals": {
@@ -880,13 +905,19 @@ var expectedTemplateWithSpotInterruptionQueue = `{
                 }
               },
               "Effect": "Allow",
-              "Resource": {
-                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              }
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
             },
             {
               "Action": [
-                "ec2:TerminateInstances"
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
               ],
               "Condition": {
                 "StringEquals": {
@@ -897,9 +928,14 @@ var expectedTemplateWithSpotInterruptionQueue = `{
                 }
               },
               "Effect": "Allow",
-              "Resource": {
-                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
-              }
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
             },
             {
               "Action": [
