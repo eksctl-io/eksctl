@@ -126,6 +126,7 @@ node role created by `eksctl` (`eksctl-KarpenterNodeRole-<cluster-name>`), and i
 tagging and instance profile management are limited to resources Karpenter has tagged for this cluster. If an `EC2NodeClass`
 uses a different `role`, or an `instanceProfile` that contains a different role, grant the Karpenter controller role
 (`eksctl-<cluster-name>-iamservice-role`) `iam:PassRole` on that role as well.
+See the [Karpenter Controller Policy Scoping](../announcements/karpenter-controller-policy-announcement.md) announcement.
 
 ### Updating the controller policy on existing clusters
 
