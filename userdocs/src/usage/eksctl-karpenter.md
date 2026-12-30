@@ -120,15 +120,15 @@ spec:
 Note that you must specify one of `role` or `instanceProfile` for lauch nodes. If you choose to use `instanceProfile`
 the name of the profile created by `eksctl` follows the pattern: `eksctl-KarpenterNodeInstanceProfile-<cluster-name>`.
 
-The IAM policy that `eksctl` attaches to the Karpenter controller follows the
+As of `eksctl` 0.235.0, the IAM policy that `eksctl` attaches to the Karpenter controller follows the
 [Karpenter reference policy](https://karpenter.sh/docs/reference/cloudformation/): `iam:PassRole` is only allowed for the
 node role created by `eksctl` (`eksctl-KarpenterNodeRole-<cluster-name>`), and instance termination, launch template deletion,
 tagging and instance profile management are limited to resources Karpenter has tagged for this cluster. If an `EC2NodeClass`
 uses a different `role`, or an `instanceProfile` that contains a different role, grant the Karpenter controller role
 (`eksctl-<cluster-name>-iamservice-role`) `iam:PassRole` on that role as well.
 
-Clusters whose Karpenter stack was created by an `eksctl` release earlier than 0.235.0 keep the earlier policy. For
-the updated policy and how to apply it to those clusters, see the
+Clusters whose Karpenter stack was created by an earlier `eksctl` release keep the earlier policy. For the updated
+policy and how to apply it to those clusters, see the
 [Karpenter Controller Policy Scoping](../announcements/karpenter-controller-policy-announcement.md) announcement.
 
 ## Automatic Security Group Tagging
