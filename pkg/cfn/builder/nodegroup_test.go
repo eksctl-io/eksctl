@@ -433,6 +433,13 @@ var _ = Describe("Unmanaged NodeGroup Template Builder", func() {
 
 					Expect(ngTemplate.Resources["PolicyExternalDNSHostedZones"].Properties.Roles).To(HaveLen(1))
 					Expect(isRefTo(ngTemplate.Resources["PolicyExternalDNSHostedZones"].Properties.Roles[0], "NodeInstanceRole")).To(BeTrue())
+					Expect(ngTemplate.Resources["PolicyExternalDNSHostedZones"].Properties.PolicyDocument.Statement).To(HaveLen(1))
+					Expect(ngTemplate.Resources["PolicyExternalDNSHostedZones"].Properties.PolicyDocument.Statement[0].Action).To(ConsistOf(
+						"route53:ListHostedZones",
+						"route53:ListResourceRecordSets",
+						"route53:ListTagsForResource",
+						"route53:ListTagsForResources",
+					))
 					Expect(ngTemplate.Resources["PolicyExternalDNSChangeSet"].Properties.Roles).To(HaveLen(1))
 					Expect(isRefTo(ngTemplate.Resources["PolicyExternalDNSChangeSet"].Properties.Roles[0], "NodeInstanceRole")).To(BeTrue())
 				})
