@@ -141,6 +141,7 @@ nav:
       - Announcements:
         - announcements/managed-nodegroups-announcement.md
         - announcements/nodegroup-override-announcement.md
+        - announcements/karpenter-controller-policy-announcement.md
   - User Guide:
     - Clusters:
       - usage/creating-and-managing-clusters.md

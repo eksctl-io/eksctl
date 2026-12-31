@@ -124,7 +124,6 @@ var expectedTemplate = `{
               "Action": [
                 "ec2:CreateFleet",
                 "ec2:CreateLaunchTemplate",
-                "ec2:CreateTags",
                 "ec2:DescribeAvailabilityZones",
                 "ec2:DescribeInstanceTypeOfferings",
                 "ec2:DescribeInstanceTypes",
@@ -132,20 +131,12 @@ var expectedTemplate = `{
                 "ec2:DescribeLaunchTemplates",
                 "ec2:DescribeSecurityGroups",
                 "ec2:DescribeSubnets",
-                "ec2:DeleteLaunchTemplate",
                 "ec2:RunInstances",
-                "ec2:TerminateInstances",
                 "ec2:DescribeImages",
                 "ec2:DescribeSpotPriceHistory",
                 "ec2:DescribeCapacityReservations",
-                "iam:PassRole",
                 "iam:CreateServiceLinkedRole",
                 "iam:GetInstanceProfile",
-                "iam:CreateInstanceProfile",
-                "iam:DeleteInstanceProfile",
-                "iam:TagInstanceProfile",
-                "iam:AddRoleToInstanceProfile",
-                "iam:RemoveRoleFromInstanceProfile",
                 "iam:ListInstanceProfiles",
                 "iam:ListInstanceProfilesForRole",
                 "eks:DescribeCluster",
@@ -154,6 +145,217 @@ var expectedTemplate = `{
               ],
               "Effect": "Allow",
               "Resource": "*"
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "ec2:CreateAction": [
+                    "RunInstances",
+                    "CreateFleet",
+                    "CreateLaunchTemplate"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*",
+              "Sid": "AllowScopedResourceCreationTagging"
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
+            },
+            {
+              "Action": [
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
+            },
+            {
+              "Action": [
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/karpenter.k8s.aws/cluster": "test-karpenter"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+              },
+              "Sid": "AllowScopedLaunchTemplateDeletion"
+            },
+            {
+              "Action": [
+                "iam:PassRole"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": [
+                    "ec2.amazonaws.com",
+                    {
+                      "Fn::FindInMap": [
+                        "ServicePrincipalPartitionMap",
+                        {
+                          "Ref": "AWS::Partition"
+                        },
+                        "EC2"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "KarpenterNodeRole",
+                  "Arn"
+                ]
+              },
+              "Sid": "AllowPassingInstanceRole"
+            },
+            {
+              "Action": [
+                "iam:CreateInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:RequestTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:RequestTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileCreationActions"
+            },
+            {
+              "Action": [
+                "iam:TagInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:RequestTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  },
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:ResourceTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:RequestTag/karpenter.k8s.aws/ec2nodeclass": "*",
+                  "aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileTagActions"
+            },
+            {
+              "Action": [
+                "iam:AddRoleToInstanceProfile",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:DeleteInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:ResourceTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileActions"
             }
           ],
           "Version": "2012-10-17"
@@ -285,7 +487,6 @@ var expectedTemplateWithPermissionBoundary = `{
               "Action": [
                 "ec2:CreateFleet",
                 "ec2:CreateLaunchTemplate",
-                "ec2:CreateTags",
                 "ec2:DescribeAvailabilityZones",
                 "ec2:DescribeInstanceTypeOfferings",
                 "ec2:DescribeInstanceTypes",
@@ -293,20 +494,12 @@ var expectedTemplateWithPermissionBoundary = `{
                 "ec2:DescribeLaunchTemplates",
                 "ec2:DescribeSecurityGroups",
                 "ec2:DescribeSubnets",
-                "ec2:DeleteLaunchTemplate",
                 "ec2:RunInstances",
-                "ec2:TerminateInstances",
                 "ec2:DescribeImages",
                 "ec2:DescribeSpotPriceHistory",
                 "ec2:DescribeCapacityReservations",
-                "iam:PassRole",
                 "iam:CreateServiceLinkedRole",
                 "iam:GetInstanceProfile",
-                "iam:CreateInstanceProfile",
-                "iam:DeleteInstanceProfile",
-                "iam:TagInstanceProfile",
-                "iam:AddRoleToInstanceProfile",
-                "iam:RemoveRoleFromInstanceProfile",
                 "iam:ListInstanceProfiles",
                 "iam:ListInstanceProfilesForRole",
                 "eks:DescribeCluster",
@@ -315,6 +508,217 @@ var expectedTemplateWithPermissionBoundary = `{
               ],
               "Effect": "Allow",
               "Resource": "*"
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "ec2:CreateAction": [
+                    "RunInstances",
+                    "CreateFleet",
+                    "CreateLaunchTemplate"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*",
+              "Sid": "AllowScopedResourceCreationTagging"
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
+            },
+            {
+              "Action": [
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
+            },
+            {
+              "Action": [
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/karpenter.k8s.aws/cluster": "test-karpenter"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+              },
+              "Sid": "AllowScopedLaunchTemplateDeletion"
+            },
+            {
+              "Action": [
+                "iam:PassRole"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": [
+                    "ec2.amazonaws.com",
+                    {
+                      "Fn::FindInMap": [
+                        "ServicePrincipalPartitionMap",
+                        {
+                          "Ref": "AWS::Partition"
+                        },
+                        "EC2"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "KarpenterNodeRole",
+                  "Arn"
+                ]
+              },
+              "Sid": "AllowPassingInstanceRole"
+            },
+            {
+              "Action": [
+                "iam:CreateInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:RequestTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:RequestTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileCreationActions"
+            },
+            {
+              "Action": [
+                "iam:TagInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:RequestTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  },
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:ResourceTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:RequestTag/karpenter.k8s.aws/ec2nodeclass": "*",
+                  "aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileTagActions"
+            },
+            {
+              "Action": [
+                "iam:AddRoleToInstanceProfile",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:DeleteInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:ResourceTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileActions"
             }
           ],
           "Version": "2012-10-17"
@@ -471,7 +875,6 @@ var expectedTemplateWithSpotInterruptionQueue = `{
               "Action": [
                 "ec2:CreateFleet",
                 "ec2:CreateLaunchTemplate",
-                "ec2:CreateTags",
                 "ec2:DescribeAvailabilityZones",
                 "ec2:DescribeInstanceTypeOfferings",
                 "ec2:DescribeInstanceTypes",
@@ -479,20 +882,12 @@ var expectedTemplateWithSpotInterruptionQueue = `{
                 "ec2:DescribeLaunchTemplates",
                 "ec2:DescribeSecurityGroups",
                 "ec2:DescribeSubnets",
-                "ec2:DeleteLaunchTemplate",
                 "ec2:RunInstances",
-                "ec2:TerminateInstances",
                 "ec2:DescribeImages",
                 "ec2:DescribeSpotPriceHistory",
                 "ec2:DescribeCapacityReservations",
-                "iam:PassRole",
                 "iam:CreateServiceLinkedRole",
                 "iam:GetInstanceProfile",
-                "iam:CreateInstanceProfile",
-                "iam:DeleteInstanceProfile",
-                "iam:TagInstanceProfile",
-                "iam:AddRoleToInstanceProfile",
-                "iam:RemoveRoleFromInstanceProfile",
                 "iam:ListInstanceProfiles",
                 "iam:ListInstanceProfilesForRole",
                 "eks:DescribeCluster",
@@ -501,6 +896,217 @@ var expectedTemplateWithSpotInterruptionQueue = `{
               ],
               "Effect": "Allow",
               "Resource": "*"
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "ec2:CreateAction": [
+                    "RunInstances",
+                    "CreateFleet",
+                    "CreateLaunchTemplate"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*",
+              "Sid": "AllowScopedResourceCreationTagging"
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
+            },
+            {
+              "Action": [
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/provisioner-name": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ec2:CreateTags"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+              }
+            },
+            {
+              "Action": [
+                "ec2:TerminateInstances",
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.sh/nodepool": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:instance/*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ec2:DeleteLaunchTemplate"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/karpenter.k8s.aws/cluster": "test-karpenter"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:*:launch-template/*"
+              },
+              "Sid": "AllowScopedLaunchTemplateDeletion"
+            },
+            {
+              "Action": [
+                "iam:PassRole"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": [
+                    "ec2.amazonaws.com",
+                    {
+                      "Fn::FindInMap": [
+                        "ServicePrincipalPartitionMap",
+                        {
+                          "Ref": "AWS::Partition"
+                        },
+                        "EC2"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "KarpenterNodeRole",
+                  "Arn"
+                ]
+              },
+              "Sid": "AllowPassingInstanceRole"
+            },
+            {
+              "Action": [
+                "iam:CreateInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:RequestTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:RequestTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileCreationActions"
+            },
+            {
+              "Action": [
+                "iam:TagInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:RequestTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  },
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:ResourceTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:RequestTag/karpenter.k8s.aws/ec2nodeclass": "*",
+                  "aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileTagActions"
+            },
+            {
+              "Action": [
+                "iam:AddRoleToInstanceProfile",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:DeleteInstanceProfile"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceTag/kubernetes.io/cluster/test-karpenter": "owned",
+                  "aws:ResourceTag/topology.kubernetes.io/region": {
+                    "Ref": "AWS::Region"
+                  }
+                },
+                "StringLike": {
+                  "aws:ResourceTag/karpenter.k8s.aws/ec2nodeclass": "*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/*"
+              },
+              "Sid": "AllowScopedInstanceProfileActions"
             },
             {
               "Action": [
@@ -515,7 +1121,8 @@ var expectedTemplateWithSpotInterruptionQueue = `{
                   "KarpenterInterruptionQueue",
                   "Arn"
                 ]
-              }
+              },
+              "Sid": "AllowInterruptionQueueActions"
             }
           ],
           "Version": "2012-10-17"
