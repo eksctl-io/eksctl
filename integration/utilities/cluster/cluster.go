@@ -8,7 +8,9 @@ import (
 	"io"
 	"os"
 	"slices"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 
@@ -41,25 +43,52 @@ func ParseClusterConfig(clusterName, region, filename string) *api.ClusterConfig
 	return clusterConfig
 }
 
-func GetCurrentAndNextVersionsForUpgrade(cvm eks.ClusterVersionsManagerInterface, testVersion string) (currentVersion, nextVersion string) {
-	supportedVersions := cvm.SupportedVersions()
-	if len(supportedVersions) < 2 {
-		Fail("Upgrade test requires at least two supported EKS versions")
-	}
+// GetCurrentAndNextVersionsForUpgrade returns the version to create a cluster with and the version to upgrade it to.
+// EKS can list a version before its release date, when node AMIs and other dependencies may not exist yet, so such
+// versions are skipped unless testVersion explicitly asks for one.
+func GetCurrentAndNextVersionsForUpgrade(ctx context.Context, eksAPI awsapi.EKS, testVersion string) (currentVersion, nextVersion string) {
+	cvm, err := eks.NewClusterVersionsManager(eksAPI)
+	Expect(err).NotTo(HaveOccurred())
+	output, err := eksAPI.DescribeClusterVersions(ctx, &awseks.DescribeClusterVersionsInput{})
+	Expect(err).NotTo(HaveOccurred())
 
-	// if latest version is used, fetch previous version to upgrade from
-	if testVersion == cvm.LatestVersion() {
-		previousVersionIndex := slices.Index(supportedVersions, testVersion) - 1
-		currentVersion = supportedVersions[previousVersionIndex]
-		nextVersion = testVersion
-		return
-	}
+	versions := excludeUnreleasedVersions(cvm.SupportedVersions(), output.ClusterVersions, testVersion, time.Now())
+	currentVersion, nextVersion, err = selectUpgradeVersions(versions, testVersion)
+	Expect(err).NotTo(HaveOccurred())
+	return currentVersion, nextVersion
+}
 
-	// otherwise fetch next version to upgrade to
-	nextVersionIndex := slices.Index(supportedVersions, testVersion) + 1
-	currentVersion = testVersion
-	nextVersion = supportedVersions[nextVersionIndex]
-	return
+// excludeUnreleasedVersions removes versions with a release date after now, keeping testVersion.
+func excludeUnreleasedVersions(supportedVersions []string, versionInfo []ekstypes.ClusterVersionInformation, testVersion string, now time.Time) []string {
+	unreleased := map[string]bool{}
+	for _, v := range versionInfo {
+		if v.ReleaseDate != nil && v.ReleaseDate.After(now) {
+			unreleased[aws.ToString(v.ClusterVersion)] = true
+		}
+	}
+	var versions []string
+	for _, v := range supportedVersions {
+		if v == testVersion || !unreleased[v] {
+			versions = append(versions, v)
+		}
+	}
+	return versions
+}
+
+// selectUpgradeVersions picks an upgrade path from versions, which must be in ascending order.
+func selectUpgradeVersions(versions []string, testVersion string) (currentVersion, nextVersion string, err error) {
+	if len(versions) < 2 {
+		return "", "", fmt.Errorf("upgrade test requires at least two supported EKS versions, got %v", versions)
+	}
+	i := slices.Index(versions, testVersion)
+	if i < 0 {
+		return "", "", fmt.Errorf("version %q is not a supported EKS version, supported versions: %v", testVersion, versions)
+	}
+	// if the latest version is used, upgrade to it from the previous version
+	if i == len(versions)-1 {
+		return versions[i-1], versions[i], nil
+	}
+	return versions[i], versions[i+1], nil
 }
 
 const (
