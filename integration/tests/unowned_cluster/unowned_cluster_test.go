@@ -61,10 +61,7 @@ var _ = BeforeSuite(func() {
 	clusterProvider, err := eks.New(context.Background(), &api.ProviderConfig{Region: params.Region}, cfg)
 	Expect(err).NotTo(HaveOccurred())
 
-	cvm, err := eks.NewClusterVersionsManager(clusterProvider.AWSProvider.EKS())
-	Expect(err).NotTo(HaveOccurred())
-
-	version, upgradeVersion = clusterutils.GetCurrentAndNextVersionsForUpgrade(cvm, params.Version)
+	version, upgradeVersion = clusterutils.GetCurrentAndNextVersionsForUpgrade(context.Background(), clusterProvider.AWSProvider.EKS(), params.Version)
 
 	cfg = &api.ClusterConfig{
 		TypeMeta: api.ClusterConfigTypeMeta(),

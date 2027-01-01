@@ -104,10 +104,7 @@ var _ = BeforeSuite(func() {
 	clusterProvider, err = eks.New(context.Background(), &api.ProviderConfig{Region: params.Region}, cfg)
 	Expect(err).NotTo(HaveOccurred())
 
-	cvm, err := eks.NewClusterVersionsManager(clusterProvider.AWSProvider.EKS())
-	Expect(err).NotTo(HaveOccurred())
-
-	eksVersion, nextEKSVersion = clusterutils.GetCurrentAndNextVersionsForUpgrade(cvm, params.Version)
+	eksVersion, nextEKSVersion = clusterutils.GetCurrentAndNextVersionsForUpgrade(context.Background(), clusterProvider.AWSProvider.EKS(), params.Version)
 
 	clusterConfig := api.NewClusterConfig()
 	clusterConfig.Metadata.Name = defaultCluster
